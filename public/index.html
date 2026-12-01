@@ -3170,6 +3170,52 @@
         });
       };
 
+      // ================= AI AUTOPILOT VIDEO EDITOR STATE ================= //
+      const [autopilotFile, setAutopilotFile] = useState(null);
+      const [autopilotRunning, setAutopilotRunning] = useState(false);
+      const [autopilotStatus, setAutopilotStatus] = useState({ stage: 'idle', progress: 0, message: '' });
+      const [autopilotResult, setAutopilotResult] = useState(null);
+      const [autopilotError, setAutopilotError] = useState(null);
+
+      const handleRunAutopilot = async () => {
+        if (!autopilotFile) return;
+        setAutopilotRunning(true);
+        setAutopilotError(null);
+        setAutopilotResult(null);
+        setAutopilotStatus({ stage: 'uploading', progress: 5, message: 'Uploading raw video...' });
+        try {
+          const res = await fetch(`/api/autopilot/process?filename=${encodeURIComponent(autopilotFile.name)}`, {
+            method: 'POST',
+            body: autopilotFile
+          });
+          const data = await res.json();
+          if (!res.ok || !data.success || !data.jobId) {
+            throw new Error(data.error || 'Failed to start AI Autopilot');
+          }
+          const jobId = data.jobId;
+          while (true) {
+            await new Promise(r => setTimeout(r, 1200));
+            const stRes = await fetch(`/api/autopilot/status/${jobId}`);
+            const stData = await stRes.json();
+            setAutopilotStatus({ stage: stData.stage, progress: stData.progress || 0, message: stData.message || '' });
+            if (stData.result) {
+              if (!stData.result.success) {
+                throw new Error(stData.result.error || 'Autopilot editing failed');
+              }
+              setAutopilotResult(stData.result);
+              break;
+            }
+            if (stData.stage === 'failed') {
+              throw new Error(stData.message || 'Autopilot editing failed');
+            }
+          }
+        } catch (err) {
+          setAutopilotError(err.message || 'Autopilot error');
+        } finally {
+          setAutopilotRunning(false);
+        }
+      };
+
       // ================= AI VIRAL CLIPPER STATE ================= //
       const [clipperProjects, setClipperProjects] = useState([]);
       const [activeClipperProject, setActiveClipperProject] = useState(null);
@@ -5260,6 +5306,7 @@
             <div class="flex-1 overflow-y-auto custom-scrollbar p-3">
               <nav class="space-y-1.5">
                 {[
+                  { id: 'autopilot', label: 'AI Autopilot Editor', badge: 'Auto 🎬' },
                   { id: 'clip_studio', label: 'AI Clip Studio', badge: 'Viral Repurpose 🚀' },
                   { id: 'stream_clipper', label: 'Stream Chat Clipper', badge: 'Live / VOD ⚡' },
                   { id: 'paper', label: 'Paper Animation Studio', badge: 'Paper 📜' },
@@ -8517,6 +8564,228 @@
                 </div>
               )}
 
+              {/* ===================== TAB: AI AUTOPILOT VIDEO EDITOR ===================== */}
+              {currentTab === 'autopilot' && (
+                <div class="max-w-7xl mx-auto space-y-6">
+                  <div class="bg-gradient-to-br from-slate-900 via-slate-900 to-indigo-950/60 border border-indigo-500/30 rounded-2xl p-6 shadow-2xl space-y-4">
+                    <div class="flex flex-wrap items-center justify-between gap-4">
+                      <div>
+                        <h2 class="text-xl font-black text-white flex items-center gap-2">
+                          <span>🎬</span>
+                          <span>AI Autopilot Video Editor — End-to-End Raw Video to Viral 9:16 Reel</span>
+                        </h2>
+                        <p class="text-xs text-slate-400 mt-1">
+                          Sirf apni raw video upload karein — AI khud transcribe, smart-cut (fillers/pauses/retakes), hook detect, B-roll, motion graphics, SFX/BGM ducking, color grade & captions laga kar 1080×1920 9:16 MP4 ready karega.
+                        </p>
+                      </div>
+                      <span class="px-3 py-1 rounded-full text-[11px] font-black bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                        ⚡ GTX 1650 NVENC + Whisper
+                      </span>
+                    </div>
+
+                    <div class="flex flex-wrap items-center gap-4">
+                      <label class="flex-1 min-w-[260px] flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-slate-950/80 border-2 border-dashed border-slate-700 hover:border-indigo-400 cursor-pointer transition">
+                        <div class="flex items-center gap-3 min-w-0">
+                          <span class="text-2xl">📁</span>
+                          <div class="min-w-0">
+                            <div class="text-xs font-bold text-slate-200 truncate">
+                              {autopilotFile ? autopilotFile.name : 'Click to select raw video (MP4 / MOV / MKV)'}
+                            </div>
+                            <div class="text-[10px] text-slate-400">
+                              {autopilotFile ? `${(autopilotFile.size / (1024 * 1024)).toFixed(1)} MB ready` : 'Full raw talking-head, vlog, tutorial, or podcast video'}
+                            </div>
+                          </div>
+                        </div>
+                        <input
+                          type="file"
+                          accept="video/*"
+                          class="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) setAutopilotFile(f);
+                          }}
+                        />
+                        <span class="px-2.5 py-1 rounded-lg bg-slate-800 text-[11px] font-bold text-slate-200 shrink-0">Choose File</span>
+                      </label>
+
+                      <button
+                        type="button"
+                        disabled={!autopilotFile || autopilotRunning}
+                        onClick={handleRunAutopilot}
+                        class={`px-6 py-3.5 rounded-xl text-sm font-black shadow-lg transition flex items-center gap-2 cursor-pointer ${
+                          !autopilotFile || autopilotRunning
+                            ? 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                            : 'bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 hover:from-indigo-500 hover:to-pink-500 text-white shadow-indigo-600/30 active:scale-95'
+                        }`}
+                      >
+                        <span>{autopilotRunning ? '⏳' : '✨'}</span>
+                        <span>{autopilotRunning ? `Editing (${autopilotStatus.progress}%)...` : 'Auto-Edit Full Video'}</span>
+                      </button>
+                    </div>
+
+                    {autopilotRunning && (
+                      <div class="bg-slate-950/90 border border-indigo-500/30 rounded-xl p-4 space-y-2">
+                        <div class="flex items-center justify-between text-xs">
+                          <span class="font-bold text-indigo-300 uppercase tracking-wider">{autopilotStatus.stage}</span>
+                          <span class="font-mono font-bold text-amber-300">{autopilotStatus.progress}%</span>
+                        </div>
+                        <div class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden">
+                          <div
+                            class="h-full bg-gradient-to-r from-indigo-500 via-purple-500 to-emerald-400 transition-all duration-500"
+                            style={{ width: `${autopilotStatus.progress}%` }}
+                          />
+                        </div>
+                        <div class="text-xs text-slate-300">{autopilotStatus.message}</div>
+                      </div>
+                    )}
+
+                    {autopilotError && (
+                      <div class="bg-red-950/60 border border-red-500/40 rounded-xl p-3 text-xs text-red-300 font-semibold">
+                        ❌ {autopilotError}
+                      </div>
+                    )}
+                  </div>
+
+                  {autopilotResult && (
+                    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                      {/* Left: Final 9:16 Video & Export/Publish */}
+                      <div class="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+                        <div class="flex items-center justify-between">
+                          <span class="text-xs font-black text-emerald-400 uppercase tracking-wider">✅ Final 9:16 Edited Reel</span>
+                          <span class="text-xs font-mono text-slate-400">{autopilotResult.fileSizeMb} MB • 1080×1920 • 30fps</span>
+                        </div>
+
+                        <div class="mx-auto w-[280px] aspect-[9/16] rounded-2xl overflow-hidden border-2 border-indigo-500/50 bg-black shadow-2xl">
+                          <video src={autopilotResult.videoUrl} controls playsInline class="w-full h-full object-contain" />
+                        </div>
+
+                        <div class="grid grid-cols-3 gap-2 text-center bg-slate-950/80 rounded-xl p-3 border border-slate-800">
+                          <div>
+                            <div class="text-[10px] text-slate-400">Original</div>
+                            <div class="text-sm font-black text-slate-200">{autopilotResult.originalDuration}s</div>
+                          </div>
+                          <div>
+                            <div class="text-[10px] text-slate-400">Edited</div>
+                            <div class="text-sm font-black text-emerald-400">{autopilotResult.editedDuration}s</div>
+                          </div>
+                          <div>
+                            <div class="text-[10px] text-slate-400">Cut / Saved</div>
+                            <div class="text-sm font-black text-amber-300">-{autopilotResult.timeSavedSec}s</div>
+                          </div>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-2">
+                          <a
+                            href={autopilotResult.videoUrl}
+                            download
+                            class="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black text-center shadow-lg transition"
+                          >
+                            ⬇️ Download MP4
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => openSocialPublishModal({
+                              preferredPlatform: 'both',
+                              sourcePage: 'AI Autopilot Editor',
+                              clipUrl: autopilotResult.videoUrl,
+                              clipTitle: autopilotResult.hookStatement?.slice(0, 70) || 'AI Edited Reel',
+                              hook: autopilotResult.hookStatement || 'AI Edited Reel',
+                              streamer: 'Creator',
+                              topic: 'AI Autopilot Edited Reel',
+                              transcript: autopilotResult.editedTranscript
+                            })}
+                            class="py-2.5 px-3 rounded-xl bg-gradient-to-r from-red-600 to-pink-600 hover:from-red-500 hover:to-pink-500 text-white text-xs font-black shadow-lg cursor-pointer transition"
+                          >
+                            🚀 1-Click Both (YT + IG)
+                          </button>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const blob = new Blob([JSON.stringify(autopilotResult.timeline, null, 2)], { type: 'application/json' });
+                            const url = URL.createObjectURL(blob);
+                            const a = document.createElement('a');
+                            a.href = url;
+                            a.download = `${autopilotResult.jobId}_timeline.json`;
+                            a.click();
+                            URL.revokeObjectURL(url);
+                          }}
+                          class="w-full py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-slate-700 cursor-pointer transition"
+                        >
+                          📄 Download Editable Timeline JSON
+                        </button>
+                      </div>
+
+                      {/* Right: Full Deliverables Breakdown */}
+                      <div class="lg:col-span-7 space-y-4">
+                        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2">
+                          <div class="text-xs font-black text-amber-300 uppercase">🎯 Opening Hook & Edited Transcript ({autopilotResult.language?.toUpperCase()})</div>
+                          {autopilotResult.hookStatement && (
+                            <div class="text-xs bg-amber-500/10 border border-amber-500/30 rounded-lg px-3 py-2 text-amber-200 font-bold">
+                              Strongest Hook: "{autopilotResult.hookStatement}"
+                            </div>
+                          )}
+                          <p class="text-xs text-slate-300 leading-relaxed max-h-36 overflow-y-auto bg-slate-950/70 p-3 rounded-xl border border-slate-800">
+                            {autopilotResult.editedTranscript || 'No speech detected in audio.'}
+                          </p>
+                        </div>
+
+                        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2">
+                          <div class="text-xs font-black text-rose-300 uppercase">✂️ Removed Mistakes, Fillers & Awkward Pauses ({autopilotResult.removedMistakes?.length || 0})</div>
+                          <div class="max-h-40 overflow-y-auto space-y-1.5 pr-1">
+                            {(autopilotResult.removedMistakes || []).length === 0 ? (
+                              <div class="text-xs text-slate-400">Clean delivery — no mistakes or long pauses detected.</div>
+                            ) : (autopilotResult.removedMistakes || []).map((m, idx) => (
+                              <div key={idx} class="flex items-center justify-between gap-2 text-[11px] bg-slate-950/80 px-2.5 py-1.5 rounded-lg border border-slate-800">
+                                <div class="flex items-center gap-2 min-w-0">
+                                  <span class="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 font-mono text-[10px] uppercase shrink-0">{m.type}</span>
+                                  <span class="text-slate-200 truncate">{m.reason}</span>
+                                </div>
+                                <span class="text-[10px] font-mono text-slate-400 shrink-0">{m.start}s–{m.end}s</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2">
+                          <div class="text-xs font-black text-sky-300 uppercase">🎞️ Added B-Roll & Stock Footage ({autopilotResult.brollOverview?.length || 0})</div>
+                          <div class="max-h-36 overflow-y-auto space-y-1.5 pr-1">
+                            {(autopilotResult.brollOverview || []).length === 0 ? (
+                              <div class="text-xs text-slate-400">Kept full focus on speaker & motion graphics.</div>
+                            ) : (autopilotResult.brollOverview || []).map((b, idx) => (
+                              <div key={idx} class="text-[11px] bg-slate-950/80 px-2.5 py-1.5 rounded-lg border border-slate-800 flex items-center justify-between gap-2">
+                                <div class="min-w-0">
+                                  <div class="text-sky-300 font-bold truncate">Query: {b.query}</div>
+                                  <div class="text-slate-400 truncate">Spoken: "{b.spokenText}"</div>
+                                </div>
+                                <span class="text-[10px] font-mono text-slate-400 shrink-0">{b.startTime}s–{b.endTime}s</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2">
+                          <div class="text-xs font-black text-purple-300 uppercase">✨ Animations, Transitions, Camera & Sound Design ({autopilotResult.animationsAndSfx?.length || 0})</div>
+                          <div class="max-h-36 overflow-y-auto space-y-1 pr-1">
+                            {(autopilotResult.animationsAndSfx || []).map((a, idx) => (
+                              <div key={idx} class="text-[11px] bg-slate-950/80 px-2.5 py-1 rounded-lg border border-slate-800 flex items-center justify-between gap-2">
+                                <div class="flex items-center gap-2 min-w-0">
+                                  <span class="px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300 font-mono text-[10px] uppercase shrink-0">{a.category}</span>
+                                  <span class="text-slate-200 font-semibold shrink-0">{a.name}</span>
+                                  <span class="text-slate-400 truncate">{a.detail}</span>
+                                </div>
+                                <span class="text-[10px] font-mono text-slate-400 shrink-0">{a.time}s</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
                             {/* ===================== TAB 0: AI VIRAL CLIPPER ===================== */}
               {currentTab === 'clipper' && (
                 <div class="max-w-7xl mx-auto space-y-6">
@@ -9190,6 +9459,7 @@
                                       <div class="col-span-2 grid grid-cols-2 gap-2">
                                         <button
                                           onClick={() => openSocialPublishModal({
+                                            preferredPlatform: 'both',
                                             sourcePage: 'AI Viral Clipper',
                                             clipUrl: `/${selectedClip.exported_video}`,
                                             clipTitle: selectedClip.headline_hook || activeClipperProject?.title || 'Viral Short',
@@ -9200,7 +9470,7 @@
                                           })}
                                           class="py-2 px-3 bg-gradient-to-r from-red-600 via-pink-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white font-bold text-xs rounded-xl shadow-lg shadow-pink-600/30 transition flex items-center justify-center space-x-1.5 cursor-pointer active:scale-95"
                                         >
-                                          <span>🚀 1-Click Publish</span>
+                                          <span>🚀 1-Click Both (YT + IG)</span>
                                         </button>
                                         <a
                                           href={`/${selectedClip.exported_video}`}

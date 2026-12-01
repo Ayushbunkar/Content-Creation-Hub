@@ -26,6 +26,7 @@ import { SocialPublishingService } from './social';
 import { ReelStudioEngine, REEL_STYLE_PRESETS } from './reelStudioEngine';
 import { ClipStudioEngine } from './clipStudioEngine';
 import { ensureVideoH264, safeParseJson } from './viralClipper';
+import { AutopilotEditorService } from './autopilotEditor';
 
 // Load .env configuration
 try {
@@ -3348,6 +3349,48 @@ app.delete('/api/clip-studio/projects/:id', async (req, res) => {
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
+});
+
+// ===================== AI AUTOPILOT VIDEO EDITOR ROUTES =====================
+const autopilotResults = new Map<string, any>();
+
+app.post('/api/autopilot/process', async (req, res) => {
+  try {
+    const rawFilename = (req.query.filename as string) || `raw_${Date.now()}.mp4`;
+    const cleanFilename = path.basename(rawFilename).replace(/[^a-zA-Z0-9._-]/g, '_');
+    const uploadDir = path.join(process.cwd(), 'storage', 'autopilot', 'uploads');
+    fs.mkdirSync(uploadDir, { recursive: true });
+
+    const jobId = `ap_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const targetPath = path.join(uploadDir, `${jobId}_${cleanFilename}`);
+    const writeStream = fs.createWriteStream(targetPath);
+
+    req.pipe(writeStream);
+
+    writeStream.on('finish', () => {
+      res.json({ success: true, jobId });
+      AutopilotEditorService.processFullVideo(targetPath, cleanFilename, jobId)
+        .then((result) => {
+          autopilotResults.set(jobId, result);
+        })
+        .catch((err) => {
+          autopilotResults.set(jobId, { success: false, error: err.message || 'Autopilot failed' });
+        });
+    });
+
+    writeStream.on('error', (err) => {
+      res.status(500).json({ error: err.message });
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/autopilot/status/:jobId', (req, res) => {
+  const { jobId } = req.params;
+  const status = AutopilotEditorService.getJobStatus(jobId);
+  const result = autopilotResults.get(jobId) || null;
+  res.json({ ...status, result });
 });
 
 // Global Express Error Middleware: Catch any lingering parse errors or unhandled exceptions

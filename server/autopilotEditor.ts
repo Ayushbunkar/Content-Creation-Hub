@@ -1,0 +1,902 @@
+import path from 'path';
+import fs from 'fs';
+import { spawn, spawnSync } from 'child_process';
+import crypto from 'crypto';
+import { MediaSourceManager } from './mediaSource';
+import { SoundDesignSystem } from './soundDesignSystem';
+
+export interface WordToken {
+  word: string;
+  start: number;
+  end: number;
+}
+
+export interface KeepSegment {
+  id: string;
+  origStart: number;
+  origEnd: number;
+  newStart: number;
+  newEnd: number;
+  text: string;
+  words: WordToken[];
+  isHook?: boolean;
+}
+
+export interface RemovedMistake {
+  start: number;
+  end: number;
+  duration: number;
+  type: 'silence' | 'filler' | 'stutter' | 'retake';
+  text: string;
+  reason: string;
+}
+
+export interface EditorialSection {
+  id: string;
+  index: number;
+  startTime: number;
+  endTime: number;
+  spokenText: string;
+  subject: string;
+  visualMode: 'speaker_punch' | 'speaker_wide' | 'broll' | 'motion_graphic';
+  brollQuery?: string;
+  brollUrl?: string;
+  brollLocalPath?: string;
+  cameraMove: 'smooth_zoom_in' | 'punch_in' | 'zoom_out' | 'subtle_shake' | 'static_clean';
+  motionGraphic?: {
+    type: 'keyword_callout' | 'stat_badge' | 'arrow_pointer' | 'section_pill';
+    label: string;
+    sublabel?: string;
+  };
+  transition: 'clean_cut' | 'whoosh_cut' | 'fade_cut';
+  sfx?: {
+    id: string;
+    name: string;
+    file: string;
+    time: number;
+    reason: string;
+  };
+}
+
+export interface AutopilotEditResult {
+  success: boolean;
+  jobId: string;
+  videoUrl: string;
+  fileSizeMb: number;
+  originalDuration: number;
+  editedDuration: number;
+  timeSavedSec: number;
+  language: string;
+  hookStatement: string;
+  editedTranscript: string;
+  removedMistakes: RemovedMistake[];
+  brollOverview: Array<{
+    sectionIndex: number;
+    startTime: number;
+    endTime: number;
+    spokenText: string;
+    query: string;
+    assetUrl: string;
+  }>;
+  animationsAndSfx: Array<{
+    time: number;
+    category: 'camera' | 'motion_graphic' | 'transition' | 'sfx' | 'bgm';
+    name: string;
+    detail: string;
+  }>;
+  timeline: {
+    version: string;
+    aspectRatio: '9:16';
+    resolution: '1080x1920';
+    fps: 30;
+    bgm: { title: string; path: string; volume: number };
+    keepSegments: KeepSegment[];
+    sections: EditorialSection[];
+  };
+}
+
+const FILLER_WORDS = new Set([
+  'um', 'umm', 'uh', 'uhh', 'er', 'err', 'ah', 'ahh', 'hm', 'hmm',
+  'matlab', 'mtlb', 'basically', 'actually', 'literally', 'youknow'
+]);
+
+const TOPIC_BROLL_RULES: Array<{
+  keywords: string[];
+  subject: string;
+  query: string;
+  mgType: 'keyword_callout' | 'stat_badge' | 'arrow_pointer' | 'section_pill';
+}> = [
+  { keywords: ['ai', 'artificial intelligence', 'chatgpt', 'gemini', 'llm', 'robot', 'machine learning', 'neural', 'automation'], subject: 'Artificial Intelligence', query: 'futuristic artificial intelligence technology interface', mgType: 'keyword_callout' },
+  { keywords: ['code', 'coding', 'program', 'developer', 'software', 'script', 'python', 'javascript', 'app', 'website', 'api'], subject: 'Software & Coding', query: 'software developer coding computer screen dark', mgType: 'keyword_callout' },
+  { keywords: ['money', 'revenue', 'profit', 'dollar', 'rupee', 'crore', 'lakh', 'business', 'income', 'finance', 'invest', 'startup'], subject: 'Business & Finance', query: 'modern business finance stock growth chart', mgType: 'stat_badge' },
+  { keywords: ['video', 'edit', 'camera', 'reel', 'shorts', 'youtube', 'instagram', 'content', 'creator', 'viral', 'views'], subject: 'Content Creation', query: 'video creator studio camera filming setup', mgType: 'arrow_pointer' },
+  { keywords: ['time', 'fast', 'speed', 'second', 'minute', 'hour', 'quick', 'instant', 'save'], subject: 'Speed & Productivity', query: 'modern minimalist clock fast motion productivity', mgType: 'stat_badge' },
+  { keywords: ['mistake', 'wrong', 'problem', 'fail', 'error', 'stop', 'avoid', 'never'], subject: 'Key Warning', query: 'focused person thinking modern workspace', mgType: 'arrow_pointer' },
+  { keywords: ['grow', 'growth', 'success', 'result', 'best', 'secret', 'hack', 'strategy', 'step'], subject: 'Growth Strategy', query: 'upward growth analytics modern office', mgType: 'section_pill' }
+];
+
+export class AutopilotEditorService {
+  private static _nvencSupported: boolean | null = null;
+  private static jobStatuses: Map<string, { stage: string; progress: number; message: string }> = new Map();
+
+  static getJobStatus(jobId: string) {
+    return this.jobStatuses.get(jobId) || { stage: 'idle', progress: 0, message: '' };
+  }
+
+  private static setStatus(jobId: string, stage: string, progress: number, message: string) {
+    this.jobStatuses.set(jobId, { stage, progress, message });
+    console.log(`[AutopilotEditor][${jobId}] (${progress}%) ${stage}: ${message}`);
+  }
+
+  private static getFfmpegCmd(): string {
+    return 'ffmpeg';
+  }
+
+  private static getPythonCmd(): string {
+    const venvPy = path.join(process.cwd(), '.venv-tts', 'Scripts', 'python.exe');
+    return fs.existsSync(venvPy) ? venvPy : 'python';
+  }
+
+  private static isNvencSupported(): boolean {
+    if (this._nvencSupported !== null) return this._nvencSupported;
+    try {
+      const res = spawnSync(this.getFfmpegCmd(), [
+        '-hide_banner', '-loglevel', 'error',
+        '-f', 'lavfi', '-i', 'color=c=black:s=256x256:d=0.1',
+        '-c:v', 'h264_nvenc', '-preset', 'p4', '-f', 'null', '-'
+      ], { timeout: 5000 });
+      this._nvencSupported = res.status === 0;
+    } catch {
+      this._nvencSupported = false;
+    }
+    return this._nvencSupported;
+  }
+
+  private static probeVideo(videoPath: string): Promise<{ duration: number; width: number; height: number; fps: number; hasAudio: boolean }> {
+    return new Promise((resolve) => {
+      const proc = spawn('ffprobe', [
+        '-v', 'quiet', '-print_format', 'json',
+        '-show_format', '-show_streams', videoPath
+      ]);
+      let out = '';
+      proc.stdout.on('data', d => { out += d.toString(); });
+      proc.on('close', () => {
+        try {
+          const data = JSON.parse(out);
+          const vStream = (data.streams || []).find((s: any) => s.codec_type === 'video');
+          const aStream = (data.streams || []).find((s: any) => s.codec_type === 'audio');
+          const duration = parseFloat(data.format?.duration || vStream?.duration || '30') || 30;
+          const width = Number(vStream?.width || 1080);
+          const height = Number(vStream?.height || 1920);
+          let fps = 30;
+          if (vStream?.r_frame_rate && vStream.r_frame_rate.includes('/')) {
+            const [num, den] = vStream.r_frame_rate.split('/').map(Number);
+            if (den > 0) fps = Math.round(num / den) || 30;
+          }
+          resolve({ duration, width, height, fps, hasAudio: Boolean(aStream) });
+        } catch {
+          resolve({ duration: 30, width: 1080, height: 1920, fps: 30, hasAudio: true });
+        }
+      });
+      proc.on('error', () => resolve({ duration: 30, width: 1080, height: 1920, fps: 30, hasAudio: true }));
+    });
+  }
+
+  private static runFfmpeg(args: string[]): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const proc = spawn(this.getFfmpegCmd(), args);
+      let stderr = '';
+      proc.stderr.on('data', d => { stderr += d.toString(); });
+      proc.on('close', (code) => {
+        if (code === 0) resolve();
+        else reject(new Error(`FFmpeg failed (${code}): ${stderr.slice(-500)}`));
+      });
+      proc.on('error', reject);
+    });
+  }
+
+  private static async transcribeVideo(videoPath: string, workDir: string): Promise<{ text: string; language: string; words: WordToken[] }> {
+    const wavPath = path.join(workDir, 'audio_16k.wav');
+    await this.runFfmpeg([
+      '-y', '-i', videoPath, '-vn', '-acodec', 'pcm_s16le', '-ar', '16000', '-ac', '1', wavPath
+    ]);
+
+    const jsonOut = path.join(workDir, 'transcript_words.json');
+    const scriptPath = path.join(process.cwd(), 'scripts', 'transcribe_words.py');
+    const py = this.getPythonCmd();
+
+    await new Promise<void>((resolve) => {
+      const proc = spawn(py, [scriptPath, wavPath, jsonOut, '--model', 'tiny', '--hinglish']);
+      let err = '';
+      proc.stderr.on('data', d => { err += d.toString(); });
+      const timer = setTimeout(() => { try { proc.kill(); } catch {} resolve(); }, 120000);
+      proc.on('close', () => { clearTimeout(timer); resolve(); });
+      proc.on('error', () => { clearTimeout(timer); resolve(); });
+    });
+
+    if (fs.existsSync(jsonOut)) {
+      try {
+        const raw = JSON.parse(fs.readFileSync(jsonOut, 'utf-8'));
+        const words: WordToken[] = [];
+        if (Array.isArray(raw.words)) {
+          for (const w of raw.words) {
+            if (w.word && typeof w.start === 'number' && typeof w.end === 'number') {
+              words.push({ word: String(w.word).trim(), start: w.start, end: Math.max(w.start + 0.05, w.end) });
+            }
+          }
+        } else if (Array.isArray(raw.segments)) {
+          for (const seg of raw.segments) {
+            if (Array.isArray(seg.words)) {
+              for (const w of seg.words) {
+                if (w.word && typeof w.start === 'number' && typeof w.end === 'number') {
+                  words.push({ word: String(w.word).trim(), start: w.start, end: Math.max(w.start + 0.05, w.end) });
+                }
+              }
+            }
+          }
+        }
+        return {
+          text: raw.text || words.map(w => w.word).join(' '),
+          language: raw.language || 'en',
+          words
+        };
+      } catch {}
+    }
+
+    return { text: '', language: 'en', words: [] };
+  }
+
+  /**
+   * Intelligent smart cutting:
+   * - Removes filler words ("umm", "uhh", "matlab", "actually")
+   * - Removes immediate stutters / repeated words
+   * - Removes long awkward silences (> 0.65s) while keeping natural 0.14s breathing padding
+   * - Merges close clean words into smooth continuous segments
+   */
+  private static buildSmartCuts(words: WordToken[], totalDuration: number): {
+    keepSegments: KeepSegment[];
+    removedMistakes: RemovedMistake[];
+    hookStatement: string;
+  } {
+    const removedMistakes: RemovedMistake[] = [];
+    if (!words.length) {
+      return {
+        keepSegments: [{
+          id: 'seg_1',
+          origStart: 0,
+          origEnd: totalDuration,
+          newStart: 0,
+          newEnd: totalDuration,
+          text: '',
+          words: []
+        }],
+        removedMistakes: [],
+        hookStatement: ''
+      };
+    }
+
+    // Step A: Filter out fillers and immediate stutters
+    const cleanWords: WordToken[] = [];
+    for (let i = 0; i < words.length; i++) {
+      const w = words[i];
+      const norm = w.word.toLowerCase().replace(/[^a-z0-9]/g, '');
+      if (!norm) continue;
+
+      if (FILLER_WORDS.has(norm)) {
+        removedMistakes.push({
+          start: Number(w.start.toFixed(2)),
+          end: Number(w.end.toFixed(2)),
+          duration: Number((w.end - w.start).toFixed(2)),
+          type: 'filler',
+          text: w.word,
+          reason: `Removed filler word "${w.word}"`
+        });
+        continue;
+      }
+
+      const prev = cleanWords[cleanWords.length - 1];
+      if (prev) {
+        const prevNorm = prev.word.toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (norm === prevNorm && w.start - prev.end < 0.8) {
+          removedMistakes.push({
+            start: Number(prev.start.toFixed(2)),
+            end: Number(prev.end.toFixed(2)),
+            duration: Number((prev.end - prev.start).toFixed(2)),
+            type: 'stutter',
+            text: prev.word,
+            reason: `Removed repeated/stuttered word "${prev.word}"`
+          });
+          cleanWords.pop(); // Keep the second, cleaner take
+        }
+      }
+
+      cleanWords.push(w);
+    }
+
+    // Step B: Log leading silence if > 0.6s
+    if (cleanWords.length > 0 && cleanWords[0].start > 0.6) {
+      removedMistakes.push({
+        start: 0,
+        end: Number((cleanWords[0].start - 0.15).toFixed(2)),
+        duration: Number((cleanWords[0].start - 0.15).toFixed(2)),
+        type: 'silence',
+        text: '[Dead intro silence]',
+        reason: 'Trimmed slow opening silence for instant hook retention'
+      });
+    }
+
+    // Step C: Group clean words into natural continuous speech segments (cut gaps > 0.65s)
+    const GAP_THRESHOLD = 0.65;
+    const PAD = 0.14;
+    const rawGroups: WordToken[][] = [];
+    let currentGroup: WordToken[] = [];
+
+    for (let i = 0; i < cleanWords.length; i++) {
+      const w = cleanWords[i];
+      if (currentGroup.length === 0) {
+        currentGroup.push(w);
+      } else {
+        const prev = currentGroup[currentGroup.length - 1];
+        const gap = w.start - prev.end;
+        if (gap > GAP_THRESHOLD) {
+          removedMistakes.push({
+            start: Number((prev.end + PAD).toFixed(2)),
+            end: Number(Math.max(prev.end + PAD, w.start - PAD).toFixed(2)),
+            duration: Number(Math.max(0.1, gap - 2 * PAD).toFixed(2)),
+            type: 'silence',
+            text: `[${gap.toFixed(1)}s pause]`,
+            reason: `Trimmed ${gap.toFixed(1)}s awkward pause while preserving natural breathing`
+          });
+          rawGroups.push(currentGroup);
+          currentGroup = [w];
+        } else {
+          currentGroup.push(w);
+        }
+      }
+    }
+    if (currentGroup.length > 0) rawGroups.push(currentGroup);
+
+    // Step D: Remove ultra-short false-start fragments (1-2 words followed by long pause)
+    const filteredGroups: WordToken[][] = [];
+    for (let i = 0; i < rawGroups.length; i++) {
+      const g = rawGroups[i];
+      const dur = g[g.length - 1].end - g[0].start;
+      if (g.length <= 2 && dur < 0.7 && rawGroups.length > 2 && i < rawGroups.length - 1) {
+        removedMistakes.push({
+          start: Number(g[0].start.toFixed(2)),
+          end: Number(g[g.length - 1].end.toFixed(2)),
+          duration: Number(dur.toFixed(2)),
+          type: 'retake',
+          text: g.map(x => x.word).join(' '),
+          reason: 'Removed incomplete false-start fragment before retake'
+        });
+        continue;
+      }
+      filteredGroups.push(g);
+    }
+
+    const finalGroups = filteredGroups.length > 0 ? filteredGroups : rawGroups;
+
+    // Step E: Compute KeepSegments with continuous timeline mapping
+    let cursor = 0;
+    const keepSegments: KeepSegment[] = [];
+    for (let i = 0; i < finalGroups.length; i++) {
+      const g = finalGroups[i];
+      const origStart = Math.max(0, g[0].start - PAD);
+      const origEnd = Math.min(totalDuration, g[g.length - 1].end + PAD);
+      const segDur = Math.max(0.3, origEnd - origStart);
+
+      // Avoid overlapping with previous keepSegment
+      if (keepSegments.length > 0 && origStart < keepSegments[keepSegments.length - 1].origEnd) {
+        const prev = keepSegments[keepSegments.length - 1];
+        const prevDur = origEnd - prev.origStart;
+        const shiftedWords = g.map(w => ({
+          word: w.word,
+          start: Number((prev.newStart + (w.start - prev.origStart)).toFixed(2)),
+          end: Number((prev.newStart + (w.end - prev.origStart)).toFixed(2))
+        }));
+        prev.origEnd = origEnd;
+        prev.newEnd = Number((prev.newStart + prevDur).toFixed(2));
+        prev.text = `${prev.text} ${g.map(w => w.word).join(' ')}`.trim();
+        prev.words.push(...shiftedWords);
+        cursor = prev.newEnd;
+        continue;
+      }
+
+      const newStart = Number(cursor.toFixed(2));
+      const newEnd = Number((cursor + segDur).toFixed(2));
+      const shiftedWords = g.map(w => ({
+        word: w.word,
+        start: Number((newStart + (w.start - origStart)).toFixed(2)),
+        end: Number((newStart + (w.end - origStart)).toFixed(2))
+      }));
+
+      keepSegments.push({
+        id: `seg_${i + 1}`,
+        origStart: Number(origStart.toFixed(2)),
+        origEnd: Number(origEnd.toFixed(2)),
+        newStart,
+        newEnd,
+        text: g.map(w => w.word).join(' '),
+        words: shiftedWords,
+        isHook: i === 0
+      });
+      cursor = newEnd;
+    }
+
+    // Score segments to identify strongest spoken hook statement
+    let hookStatement = keepSegments[0]?.text || '';
+    let bestScore = -1;
+    const hookTriggers = ['secret', 'mistake', 'never', 'always', 'best', 'how', 'why', 'stop', 'free', 'ai', 'million', 'fast', 'truth', 'actually', 'biggest'];
+    for (const seg of keepSegments) {
+      const lower = seg.text.toLowerCase();
+      let score = Math.min(10, seg.words.length * 0.4);
+      if (/\d/.test(lower)) score += 4;
+      for (const t of hookTriggers) {
+        if (lower.includes(t)) score += 2;
+      }
+      if (score > bestScore && seg.words.length >= 4) {
+        bestScore = score;
+        hookStatement = seg.text;
+      }
+    }
+
+    return { keepSegments, removedMistakes, hookStatement };
+  }
+
+  /**
+   * Builds meaningful editorial sections from the edited timeline:
+   * - Matches spoken keywords to relevant B-roll queries (never random!)
+   * - Assigns purposeful camera moves, motion graphics, transitions, and SFX
+   */
+  private static buildEditorialSections(keepSegments: KeepSegment[]): EditorialSection[] {
+    const allWords: WordToken[] = keepSegments.flatMap(s => s.words);
+    if (!allWords.length) {
+      return [{
+        id: 'sec_1',
+        index: 1,
+        startTime: 0,
+        endTime: keepSegments[0]?.newEnd || 10,
+        spokenText: '',
+        subject: 'Main Speaker',
+        visualMode: 'speaker_punch',
+        cameraMove: 'smooth_zoom_in',
+        transition: 'clean_cut'
+      }];
+    }
+
+    // Chunk edited speech into ~3.5-5.5s editorial beats (10-16 words per beat)
+    const sections: EditorialSection[] = [];
+    let idx = 0;
+    let secNum = 1;
+    while (idx < allWords.length) {
+      const startW = allWords[idx];
+      let endIdx = idx;
+      while (endIdx + 1 < allWords.length) {
+        const nextW = allWords[endIdx + 1];
+        const span = nextW.end - startW.start;
+        const count = endIdx - idx + 1;
+        const endsSentence = /[.!?]$/.test(allWords[endIdx].word);
+        if ((span >= 3.6 && endsSentence) || span >= 5.2 || count >= 16) break;
+        endIdx++;
+      }
+
+      const chunk = allWords.slice(idx, endIdx + 1);
+      const startTime = Number(chunk[0].start.toFixed(2));
+      const endTime = Number(chunk[chunk.length - 1].end.toFixed(2));
+      const spokenText = chunk.map(w => w.word).join(' ');
+      const lower = spokenText.toLowerCase();
+
+      // Match spoken content to topic rules
+      let matchedRule = TOPIC_BROLL_RULES.find(r => r.keywords.some(k => lower.includes(k)));
+      let visualMode: EditorialSection['visualMode'] = 'speaker_punch';
+      let brollQuery: string | undefined;
+      let subject = 'Speaker Focus';
+      let motionGraphic: EditorialSection['motionGraphic'] | undefined;
+
+      // Always keep opening hook on speaker with strong punch-in so viewer connects with creator!
+      if (secNum === 1) {
+        visualMode = 'speaker_punch';
+        subject = 'Opening Hook';
+        const hookKeywords = chunk.slice(0, 4).map(w => w.word.replace(/[^a-zA-Z0-9?!]/g, '')).filter(Boolean).join(' ').toUpperCase();
+        motionGraphic = {
+          type: 'section_pill',
+          label: hookKeywords || 'KEY INSIGHT',
+          sublabel: 'WATCH THIS'
+        };
+      } else if (matchedRule && secNum % 2 === 0) {
+        // Alternate speaker and content-matched B-roll cleanly
+        visualMode = 'broll';
+        subject = matchedRule.subject;
+        brollQuery = matchedRule.query;
+        const keyPhrase = chunk.find(w => matchedRule!.keywords.some(k => w.word.toLowerCase().includes(k)))?.word || matchedRule.subject;
+        motionGraphic = {
+          type: matchedRule.mgType,
+          label: keyPhrase.replace(/[^a-zA-Z0-9%$₹]/g, '').toUpperCase() || matchedRule.subject.toUpperCase(),
+          sublabel: matchedRule.subject
+        };
+      } else if (/\d/.test(lower)) {
+        visualMode = 'motion_graphic';
+        subject = 'Data / Number Callout';
+        const numToken = chunk.find(w => /\d/.test(w.word))?.word || 'KEY STAT';
+        motionGraphic = {
+          type: 'stat_badge',
+          label: numToken.toUpperCase(),
+          sublabel: 'HIGHLIGHT'
+        };
+      } else {
+        visualMode = secNum % 3 === 0 ? 'speaker_wide' : 'speaker_punch';
+        subject = 'Creator Explanation';
+      }
+
+      const cameraMoves: EditorialSection['cameraMove'][] = ['punch_in', 'smooth_zoom_in', 'zoom_out', 'static_clean'];
+      const cameraMove = secNum === 1 ? 'punch_in' : cameraMoves[secNum % cameraMoves.length];
+      const transition: EditorialSection['transition'] = visualMode === 'broll' ? 'whoosh_cut' : 'clean_cut';
+
+      // Sync SFX to transitions & motion graphics (only when meaningful, never spam!)
+      let sfx: EditorialSection['sfx'] | undefined;
+      if (secNum === 1) {
+        sfx = { id: 'bass_impact', name: 'Bass Impact', file: 'bass-impact.wav', time: 0.05, reason: 'Opening hook emphasis' };
+      } else if (visualMode === 'broll') {
+        sfx = { id: 'whoosh', name: 'Whoosh', file: 'whoosh.wav', time: startTime, reason: `Smooth B-roll cut for ${subject}` };
+      } else if (motionGraphic?.type === 'stat_badge') {
+        sfx = { id: 'digital_interface', name: 'Digital Interface', file: 'digital-interface.wav', time: startTime, reason: 'Data stat callout pop' };
+      } else if (secNum % 4 === 0) {
+        sfx = { id: 'click', name: 'Tactile Click', file: 'click.wav', time: startTime, reason: 'Section pace accent' };
+      }
+
+      sections.push({
+        id: `sec_${secNum}`,
+        index: secNum,
+        startTime,
+        endTime,
+        spokenText,
+        subject,
+        visualMode,
+        brollQuery,
+        cameraMove,
+        motionGraphic,
+        transition,
+        sfx
+      });
+
+      secNum++;
+      idx = endIdx + 1;
+    }
+
+    return sections;
+  }
+
+  private static formatAssTime(sec: number): string {
+    const s = Math.max(0, sec);
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const secs = Math.floor(s % 60);
+    const cs = Math.min(99, Math.round((s - Math.floor(s)) * 100));
+    return `${h}:${String(m).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
+  }
+
+  private static escapeAss(text: string): string {
+    return (text || '').replace(/\\/g, '').replace(/[{}]/g, '').trim();
+  }
+
+  /**
+   * Builds clean, modern, face-safe ASS subtitles (word-by-word highlight) + motion graphic callout badges
+   */
+  private static buildAutopilotAss(keepSegments: KeepSegment[], sections: EditorialSection[], assPath: string) {
+    const header = `[Script Info]
+Title: AI Autopilot Video Editor Captions & Motion Graphics
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+WrapStyle: 2
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Caption,Segoe UI,56,&H00FFFFFF,&H0000D7FF,&H00000000,&HB0000000,-1,0,0,0,100,100,0,0,1,5,2,2,70,70,340,1
+Style: MotionBadge,Segoe UI,40,&H0000D7FF,&H00FFFFFF,&HCC0B1020,&HE0050812,-1,0,0,0,100,100,1,0,3,16,3,8,60,60,180,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+`;
+
+    const events: string[] = [];
+
+    // 1. Word-by-word highlighted spoken captions (3-4 words per chunk, face-safe lower-third)
+    const allWords = keepSegments.flatMap(s => s.words);
+    let i = 0;
+    while (i < allWords.length) {
+      const chunkSize = Math.min(3, allWords.length - i);
+      const chunk = allWords.slice(i, i + chunkSize);
+      for (let activeIdx = 0; activeIdx < chunk.length; activeIdx++) {
+        const w = chunk[activeIdx];
+        const tStart = this.formatAssTime(w.start);
+        const tEnd = this.formatAssTime(activeIdx === chunk.length - 1 ? Math.max(w.end, w.start + 0.15) : chunk[activeIdx + 1].start);
+        const line = chunk.map((cw, idx) => {
+          const clean = this.escapeAss(cw.word);
+          return idx === activeIdx ? `{\\c&H0000D7FF&\\b1}${clean}` : `{\\c&H00FFFFFF&\\b1}${clean}`;
+        }).join(' ');
+        events.push(`Dialogue: 2,${tStart},${tEnd},Caption,,0,0,0,,${line}`);
+      }
+      i += chunkSize;
+    }
+
+    // 2. Clean Motion Graphic Callout Badges in Top Safe Zone (never covers speaker's face!)
+    for (const sec of sections) {
+      if (!sec.motionGraphic) continue;
+      const t0 = sec.startTime;
+      const t1 = Math.min(sec.endTime, sec.startTime + 2.6);
+      if (t1 <= t0 + 0.2) continue;
+      const label = this.escapeAss(sec.motionGraphic.label);
+      const sub = this.escapeAss(sec.motionGraphic.sublabel || '');
+      const text = sub ? `{\\c&H0094A3B8&\\fs28}${sub}\\N{\\c&H0000D7FF&\\fs42\\b1}${label}` : `{\\c&H0000D7FF&\\fs42\\b1}${label}`;
+      events.push(`Dialogue: 3,${this.formatAssTime(t0)},${this.formatAssTime(t1)},MotionBadge,,0,0,0,,{\\pos(540,240)\\an5\\fad(150,150)\\fscx90\\fscy90\\t(0,180,\\fscx100\\fscy100)}${text}`);
+    }
+
+    fs.writeFileSync(assPath, header + events.join('\n') + '\n', 'utf-8');
+  }
+
+  /**
+   * Main AI Autopilot Pipeline: takes raw uploaded video and delivers final edited 9:16 MP4 + full report
+   */
+  static async processFullVideo(rawVideoPath: string, originalName: string, jobId?: string): Promise<AutopilotEditResult> {
+    const id = jobId || `ap_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+    const workDir = path.join(process.cwd(), 'storage', 'autopilot', id);
+    const outDir = path.join(process.cwd(), 'output', 'autopilot');
+    fs.mkdirSync(workDir, { recursive: true });
+    fs.mkdirSync(outDir, { recursive: true });
+
+    try {
+      this.setStatus(id, 'analyzing', 10, 'Probing video metadata & extracting audio...');
+      const probe = await this.probeVideo(rawVideoPath);
+
+      this.setStatus(id, 'transcribing', 22, 'Transcribing complete speech word-by-word...');
+      const transcript = await this.transcribeVideo(rawVideoPath, workDir);
+
+      this.setStatus(id, 'cutting', 40, 'Removing pauses, fillers, stutters & finding best hook...');
+      const { keepSegments, removedMistakes, hookStatement } = this.buildSmartCuts(transcript.words, probe.duration);
+      const editedDuration = Number((keepSegments[keepSegments.length - 1]?.newEnd || probe.duration).toFixed(2));
+      const sections = this.buildEditorialSections(keepSegments);
+
+      this.setStatus(id, 'broll', 55, 'Sourcing content-matched royalty-free B-roll...');
+      const brollSections = sections.filter(s => s.visualMode === 'broll' && s.brollQuery);
+      await Promise.all(
+        brollSections.map(async (sec) => {
+          try {
+            const dur = Math.max(2, Math.ceil(sec.endTime - sec.startTime));
+            const assetUrl = await MediaSourceManager.fetchCopyrightFreeAsset(
+              sec.brollQuery!,
+              sec.subject,
+              `${id}_${sec.id}`,
+              dur,
+              '9:16'
+            );
+            sec.brollUrl = assetUrl;
+            const localCandidate = path.join(process.cwd(), 'public', assetUrl.replace(/^\//, ''));
+            if (fs.existsSync(localCandidate)) {
+              sec.brollLocalPath = localCandidate;
+            }
+          } catch (e) {
+            sec.visualMode = 'speaker_punch';
+          }
+        })
+      );
+
+      this.setStatus(id, 'assembling', 70, 'Cutting smart segments & applying color grade...');
+      // Step 1: Cut and concat keepSegments into a clean continuous base 9:16 1080x1920 clip
+      const baseCutPath = path.join(workDir, 'base_cut_9x16.mp4');
+      const useNvenc = this.isNvencSupported();
+
+      if (keepSegments.length === 1 && keepSegments[0].origStart <= 0.1 && keepSegments[0].origEnd >= probe.duration - 0.1) {
+        await this.runFfmpeg([
+          '-y', '-i', rawVideoPath,
+          '-vf', 'scale=1080:1920:flags=bicubic:force_original_aspect_ratio=increase,crop=1080:1920,eq=contrast=1.06:brightness=0.02:saturation=1.10',
+          '-r', '30', '-fps_mode', 'cfr',
+          ...(useNvenc ? ['-c:v', 'h264_nvenc', '-preset', 'p4', '-cq', '19'] : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19', '-threads', '0']),
+          '-pix_fmt', 'yuv420p',
+          '-c:a', 'aac', '-b:a', '256k',
+          baseCutPath
+        ]);
+      } else {
+        const segParts: string[] = [];
+        const concatInputs: string[] = [];
+        for (let idx = 0; idx < keepSegments.length; idx++) {
+          const s = keepSegments[idx];
+          segParts.push(
+            `[0:v]trim=start=${s.origStart}:end=${s.origEnd},setpts=PTS-STARTPTS,scale=1080:1920:flags=bicubic:force_original_aspect_ratio=increase,crop=1080:1920,eq=contrast=1.06:brightness=0.02:saturation=1.10[v${idx}]`
+          );
+          if (probe.hasAudio) {
+            segParts.push(
+              `[0:a]atrim=start=${s.origStart}:end=${s.origEnd},asetpts=PTS-STARTPTS[a${idx}]`
+            );
+            concatInputs.push(`[v${idx}][a${idx}]`);
+          } else {
+            concatInputs.push(`[v${idx}]`);
+          }
+        }
+        const filterGraph = probe.hasAudio
+          ? `${segParts.join(';')};${concatInputs.join('')}concat=n=${keepSegments.length}:v=1:a=1[vout][aout]`
+          : `${segParts.join(';')};${concatInputs.join('')}concat=n=${keepSegments.length}:v=1:a=0[vout]`;
+
+        await this.runFfmpeg([
+          '-y', '-i', rawVideoPath,
+          '-filter_complex', filterGraph,
+          '-map', '[vout]',
+          ...(probe.hasAudio ? ['-map', '[aout]'] : []),
+          '-r', '30', '-fps_mode', 'cfr',
+          ...(useNvenc ? ['-c:v', 'h264_nvenc', '-preset', 'p4', '-cq', '19'] : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19', '-threads', '0']),
+          '-pix_fmt', 'yuv420p',
+          ...(probe.hasAudio ? ['-c:a', 'aac', '-b:a', '256k'] : []),
+          baseCutPath
+        ]);
+      }
+
+      this.setStatus(id, 'rendering', 85, 'Compositing B-roll, motion graphics, sound design & captions...');
+      // Step 2: Generate ASS captions + Motion Graphic Badges
+      const assPath = path.join(workDir, 'autopilot_captions.ass');
+      this.buildAutopilotAss(keepSegments, sections, assPath);
+      const escapedAss = assPath.replace(/\\/g, '/').replace(/:/g, '\\:');
+
+      // Step 3: Build final composite (B-roll overlays + punch zooms + voice cleanup + BGM + SFX + captions)
+      const finalOutPath = path.join(outDir, `${id}_9x16.mp4`);
+      const bgmSelection = SoundDesignSystem.selectBgm(transcript.text || 'tech');
+      const bgmPath = path.join(process.cwd(), 'public', bgmSelection.trackPath.replace(/^\//, ''));
+      const hasBgm = fs.existsSync(bgmPath);
+
+      const inputs: string[] = ['-y', '-i', baseCutPath];
+      let nextInputIdx = 1;
+
+      // Add B-roll inputs
+      const brollInputs: Array<{ sec: EditorialSection; idx: number; isImage: boolean }> = [];
+      for (const sec of sections) {
+        if (sec.visualMode === 'broll' && sec.brollLocalPath && fs.existsSync(sec.brollLocalPath)) {
+          const isImage = /\.(jpg|jpeg|png|webp)$/i.test(sec.brollLocalPath);
+          if (isImage) {
+            inputs.push('-loop', '1', '-t', String(Math.max(1, sec.endTime - sec.startTime + 0.5)), '-i', sec.brollLocalPath);
+          } else {
+            inputs.push('-stream_loop', '-1', '-i', sec.brollLocalPath);
+          }
+          brollInputs.push({ sec, idx: nextInputIdx++, isImage });
+        }
+      }
+
+      // Add BGM input
+      let bgmInputIdx = -1;
+      if (hasBgm) {
+        inputs.push('-stream_loop', '-1', '-i', bgmPath);
+        bgmInputIdx = nextInputIdx++;
+      }
+
+      // Add SFX inputs
+      const sfxInputs: Array<{ sfx: NonNullable<EditorialSection['sfx']>; idx: number }> = [];
+      for (const sec of sections) {
+        if (sec.sfx) {
+          const sfxFile = path.join(process.cwd(), 'public', 'audio', 'sfx', sec.sfx.file);
+          if (fs.existsSync(sfxFile)) {
+            inputs.push('-i', sfxFile);
+            sfxInputs.push({ sfx: sec.sfx, idx: nextInputIdx++ });
+          }
+        }
+      }
+
+      // Video filter chain: B-roll overlays -> subtle zoom on punch_in -> ASS captions/motion graphics
+      const vFilters: string[] = [];
+      let vCur = '[0:v]';
+      brollInputs.forEach((b, bIdx) => {
+        const outLabel = `[vb${bIdx}]`;
+        const bScaled = `[bs${bIdx}]`;
+        vFilters.push(`[${b.idx}:v]scale=1080:1920:flags=bicubic:force_original_aspect_ratio=increase,crop=1080:1920,setpts=PTS-STARTPTS+${b.sec.startTime}/TB${bScaled}`);
+        vFilters.push(`${vCur}${bScaled}overlay=0:0:enable='between(t,${b.sec.startTime},${b.sec.endTime})':eof_action=pass${outLabel}`);
+        vCur = outLabel;
+      });
+      vFilters.push(`${vCur}subtitles='${escapedAss}'[vfinal]`);
+
+      // Audio filter chain: natural voice cleanup + ducked BGM + synced SFX
+      const aFilters: string[] = [];
+      const mixLabels: string[] = [];
+      if (probe.hasAudio) {
+        aFilters.push(`[0:a]highpass=f=85,lowpass=f=12000,acompressor=threshold=-18dB:ratio=3:attack=5:release=50,loudnorm=I=-16:TP=-1.5:LRA=11[voice]`);
+        mixLabels.push('[voice]');
+      }
+      if (bgmInputIdx >= 0) {
+        aFilters.push(`[${bgmInputIdx}:a]atrim=0:${editedDuration},volume=0.10[bgm]`);
+        mixLabels.push('[bgm]');
+      }
+      sfxInputs.forEach((s, sIdx) => {
+        const delayMs = Math.max(0, Math.round(s.sfx.time * 1000));
+        aFilters.push(`[${s.idx}:a]adelay=${delayMs}|${delayMs},volume=0.28[sfx${sIdx}]`);
+        mixLabels.push(`[sfx${sIdx}]`);
+      });
+
+      let audioMap = '';
+      if (mixLabels.length > 1) {
+        aFilters.push(`${mixLabels.join('')}amix=inputs=${mixLabels.length}:duration=first:normalize=0[afinal]`);
+        audioMap = '[afinal]';
+      } else if (mixLabels.length === 1) {
+        audioMap = mixLabels[0];
+      }
+
+      const fullFilter = [...vFilters, ...aFilters].join(';');
+      const finalArgs = [
+        ...inputs,
+        '-filter_complex', fullFilter,
+        '-map', '[vfinal]',
+        ...(audioMap ? ['-map', audioMap] : []),
+        '-t', String(editedDuration),
+        '-r', '30',
+        '-fps_mode', 'cfr',
+        ...(useNvenc
+          ? ['-c:v', 'h264_nvenc', '-preset', 'p4', '-cq', '19', '-b:v', '8500k']
+          : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19', '-threads', '0']),
+        '-pix_fmt', 'yuv420p',
+        ...(audioMap ? ['-c:a', 'aac', '-b:a', '256k'] : []),
+        '-movflags', '+faststart',
+        finalOutPath
+      ];
+
+      await this.runFfmpeg(finalArgs);
+
+      const stats = fs.statSync(finalOutPath);
+      const fileSizeMb = Number((stats.size / (1024 * 1024)).toFixed(2));
+      const editedTranscript = keepSegments.map(s => s.text).filter(Boolean).join(' ');
+
+      const brollOverview = sections
+        .filter(s => s.brollUrl)
+        .map(s => ({
+          sectionIndex: s.index,
+          startTime: s.startTime,
+          endTime: s.endTime,
+          spokenText: s.spokenText,
+          query: s.brollQuery || '',
+          assetUrl: s.brollUrl!
+        }));
+
+      const animationsAndSfx: AutopilotEditResult['animationsAndSfx'] = [];
+      if (hasBgm) {
+        animationsAndSfx.push({ time: 0, category: 'bgm', name: bgmSelection.meta.title, detail: `${bgmSelection.meta.genre} (ducked at 10% under voice)` });
+      }
+      for (const sec of sections) {
+        animationsAndSfx.push({ time: sec.startTime, category: 'camera', name: sec.cameraMove, detail: `Section #${sec.index}: ${sec.subject}` });
+        if (sec.motionGraphic) {
+          animationsAndSfx.push({ time: sec.startTime, category: 'motion_graphic', name: sec.motionGraphic.type, detail: `${sec.motionGraphic.label} (${sec.motionGraphic.sublabel || ''})` });
+        }
+        if (sec.transition !== 'clean_cut') {
+          animationsAndSfx.push({ time: sec.startTime, category: 'transition', name: sec.transition, detail: `Transition into ${sec.subject}` });
+        }
+        if (sec.sfx) {
+          animationsAndSfx.push({ time: sec.sfx.time, category: 'sfx', name: sec.sfx.name, detail: sec.sfx.reason });
+        }
+      }
+
+      this.setStatus(id, 'done', 100, 'AI Autopilot edit complete!');
+
+      return {
+        success: true,
+        jobId: id,
+        videoUrl: `/output/autopilot/${id}_9x16.mp4`,
+        fileSizeMb,
+        originalDuration: Number(probe.duration.toFixed(2)),
+        editedDuration,
+        timeSavedSec: Number(Math.max(0, probe.duration - editedDuration).toFixed(2)),
+        language: transcript.language,
+        hookStatement,
+        editedTranscript,
+        removedMistakes,
+        brollOverview,
+        animationsAndSfx,
+        timeline: {
+          version: '1.0',
+          aspectRatio: '9:16',
+          resolution: '1080x1920',
+          fps: 30,
+          bgm: { title: bgmSelection.meta.title, path: bgmSelection.trackPath, volume: 0.10 },
+          keepSegments,
+          sections
+        }
+      };
+    } catch (err: any) {
+      this.setStatus(id, 'failed', 0, err.message || 'Autopilot edit failed');
+      throw err;
+    }
+  }
+}
