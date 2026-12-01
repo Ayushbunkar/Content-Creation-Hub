@@ -3365,11 +3365,24 @@ app.post('/api/autopilot/process', async (req, res) => {
     const targetPath = path.join(uploadDir, `${jobId}_${cleanFilename}`);
     const writeStream = fs.createWriteStream(targetPath);
 
+    const captionOptions = {
+      presetId: req.query.presetId as string,
+      fontFamily: req.query.fontFamily as string,
+      fontSize: req.query.fontSize ? Number(req.query.fontSize) : undefined,
+      textColor: req.query.textColor as string,
+      highlightColor: req.query.highlightColor as string,
+      animation: req.query.animation as string,
+      position: (req.query.position as any) || 'lower-third',
+      customTitle: req.query.customTitle as string,
+      hideTitle: req.query.hideTitle === 'true',
+      hideCaptions: req.query.hideCaptions === 'true'
+    };
+
     req.pipe(writeStream);
 
     writeStream.on('finish', () => {
       res.json({ success: true, jobId });
-      AutopilotEditorService.processFullVideo(targetPath, cleanFilename, jobId)
+      AutopilotEditorService.processFullVideo(targetPath, cleanFilename, jobId, captionOptions)
         .then((result) => {
           autopilotResults.set(jobId, result);
         })
@@ -3391,6 +3404,20 @@ app.get('/api/autopilot/status/:jobId', (req, res) => {
   const status = AutopilotEditorService.getJobStatus(jobId);
   const result = autopilotResults.get(jobId) || null;
   res.json({ ...status, result });
+});
+
+app.post('/api/autopilot/restyle/:jobId', async (req, res) => {
+  try {
+    const { jobId } = req.params;
+    const styled = await AutopilotEditorService.restyleCaptions(jobId, req.body || {});
+    const existing = autopilotResults.get(jobId);
+    if (existing) {
+      autopilotResults.set(jobId, { ...existing, videoUrl: styled.videoUrl, fileSizeMb: styled.fileSizeMb });
+    }
+    res.json(styled);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 // Global Express Error Middleware: Catch any lingering parse errors or unhandled exceptions

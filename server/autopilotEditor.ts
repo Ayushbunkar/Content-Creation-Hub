@@ -58,6 +58,19 @@ export interface EditorialSection {
   };
 }
 
+export interface AutopilotCaptionOptions {
+  presetId?: string;
+  fontFamily?: string;
+  fontSize?: number;
+  textColor?: string;
+  highlightColor?: string;
+  animation?: string;
+  position?: 'bottom' | 'lower-third' | 'center' | 'top';
+  customTitle?: string;
+  hideTitle?: boolean;
+  hideCaptions?: boolean;
+}
+
 export interface AutopilotEditResult {
   success: boolean;
   jobId: string;
@@ -118,6 +131,14 @@ const TOPIC_BROLL_RULES: Array<{
 export class AutopilotEditorService {
   private static _nvencSupported: boolean | null = null;
   private static jobStatuses: Map<string, { stage: string; progress: number; message: string }> = new Map();
+  private static jobCache: Map<string, {
+    workDir: string;
+    preCaptionsPath: string;
+    keepSegments: KeepSegment[];
+    sections: EditorialSection[];
+    editedDuration: number;
+    hasAudio: boolean;
+  }> = new Map();
 
   static getJobStatus(jobId: string) {
     return this.jobStatuses.get(jobId) || { stage: 'idle', progress: 0, message: '' };
@@ -580,10 +601,42 @@ export class AutopilotEditorService {
     return (text || '').replace(/\\/g, '').replace(/[{}]/g, '').trim();
   }
 
+  private static hexToAssColor(hex?: string, fallback = '&H00FFFFFF'): string {
+    if (!hex) return fallback;
+    const clean = hex.replace('#', '').trim();
+    if (!/^[0-9a-fA-F]{6}$/.test(clean)) return fallback;
+    const r = clean.slice(0, 2);
+    const g = clean.slice(2, 4);
+    const b = clean.slice(4, 6);
+    return `&H00${b}${g}${r}`.toUpperCase();
+  }
+
   /**
-   * Builds clean, modern, face-safe ASS subtitles (word-by-word highlight) + motion graphic callout badges
+   * Builds clean, modern, face-safe ASS subtitles with full preset font/color/animation support
    */
-  private static buildAutopilotAss(keepSegments: KeepSegment[], sections: EditorialSection[], assPath: string) {
+  private static buildAutopilotAss(
+    keepSegments: KeepSegment[],
+    sections: EditorialSection[],
+    assPath: string,
+    opts: AutopilotCaptionOptions = {}
+  ) {
+    const fontName = opts.fontFamily || 'Montserrat';
+    const fontSize = Math.max(34, Math.min(88, Number(opts.fontSize || 58)));
+    const primaryAss = this.hexToAssColor(opts.textColor, '&H00FFFFFF');
+    const highlightAss = this.hexToAssColor(opts.highlightColor, '&H0000D7FF');
+    const anim = opts.animation || 'pop-bounce';
+    const pos = opts.position || 'lower-third';
+
+    let alignment = 2;
+    let marginV = 340;
+    if (pos === 'bottom') { alignment = 2; marginV = 160; }
+    else if (pos === 'center') { alignment = 5; marginV = 0; }
+    else if (pos === 'top') { alignment = 8; marginV = 260; }
+
+    const borderStyle = anim === 'box-highlight' ? 3 : 1;
+    const outlineSize = anim === 'box-highlight' ? 14 : 5;
+    const backColour = anim === 'box-highlight' ? '&HCC0B1020' : '&HB0000000';
+
     const header = `[Script Info]
 Title: AI Autopilot Video Editor Captions & Motion Graphics
 ScriptType: v4.00+
@@ -593,7 +646,8 @@ WrapStyle: 2
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Caption,Segoe UI,56,&H00FFFFFF,&H0000D7FF,&H00000000,&HB0000000,-1,0,0,0,100,100,0,0,1,5,2,2,70,70,340,1
+Style: Caption,${fontName},${fontSize},${primaryAss},${highlightAss},&H00000000,${backColour},-1,0,0,0,100,100,0,0,${borderStyle},${outlineSize},2,${alignment},70,70,${marginV},1
+Style: TitleBanner,Arial Black,48,&H00FFFFFF,&H0000D7FF,&HBB090912,&HD0000000,-1,0,0,0,100,100,1,0,3,16,4,8,60,60,140,1
 Style: MotionBadge,Segoe UI,40,&H0000D7FF,&H00FFFFFF,&HCC0B1020,&HE0050812,-1,0,0,0,100,100,1,0,3,16,3,8,60,60,180,1
 
 [Events]
@@ -602,23 +656,53 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
     const events: string[] = [];
 
-    // 1. Word-by-word highlighted spoken captions (3-4 words per chunk, face-safe lower-third)
-    const allWords = keepSegments.flatMap(s => s.words);
-    let i = 0;
-    while (i < allWords.length) {
-      const chunkSize = Math.min(3, allWords.length - i);
-      const chunk = allWords.slice(i, i + chunkSize);
-      for (let activeIdx = 0; activeIdx < chunk.length; activeIdx++) {
-        const w = chunk[activeIdx];
-        const tStart = this.formatAssTime(w.start);
-        const tEnd = this.formatAssTime(activeIdx === chunk.length - 1 ? Math.max(w.end, w.start + 0.15) : chunk[activeIdx + 1].start);
-        const line = chunk.map((cw, idx) => {
-          const clean = this.escapeAss(cw.word);
-          return idx === activeIdx ? `{\\c&H0000D7FF&\\b1}${clean}` : `{\\c&H00FFFFFF&\\b1}${clean}`;
-        }).join(' ');
-        events.push(`Dialogue: 2,${tStart},${tEnd},Caption,,0,0,0,,${line}`);
+    // Optional Custom On-Screen Title Banner (top safe zone)
+    const customTitle = (opts.customTitle || '').trim();
+    if (customTitle && !opts.hideTitle) {
+      const totalEnd = keepSegments[keepSegments.length - 1]?.newEnd || 30;
+      const tWords = this.escapeAss(customTitle).toUpperCase().split(/\s+/).filter(Boolean);
+      const half = tWords.length > 2 ? Math.ceil(tWords.length / 2) : 0;
+      const titleAss = half > 0
+        ? `{\\c&H00FFFFFF&\\b1}${tWords.slice(0, half).join(' ')}\\N{\\c${highlightAss}&\\b1}${tWords.slice(half).join(' ')}`
+        : `{\\c${highlightAss}&\\b1}${tWords.join(' ')}`;
+      events.push(`Dialogue: 4,0:00:00.00,${this.formatAssTime(totalEnd)},TitleBanner,,0,0,0,,{\\pos(540,190)\\an5\\fscx90\\fscy90\\t(0,160,\\fscx100\\fscy100)}${titleAss}`);
+    }
+
+    // 1. Word-by-word highlighted spoken captions with preset animation
+    if (!opts.hideCaptions) {
+      const allWords = keepSegments.flatMap(s => s.words);
+      let animTag = '';
+      if (anim === 'pop-bounce') animTag = '{\\fscx122\\fscy122\\t(0,110,\\fscx100\\fscy100)}';
+      else if (anim === 'fade-blur' || anim === 'fade') animTag = '{\\fad(150,100)}';
+      else if (anim === 'slide-up') animTag = '{\\fad(100,80)\\fscy86\\t(0,100,\\fscy100)}';
+      else if (anim === 'glitch-pop') animTag = '{\\fscx118\\fscy86\\t(0,80,\\fscx100\\fscy100)}';
+
+      let i = 0;
+      while (i < allWords.length) {
+        const chunkSize = Math.min(3, allWords.length - i);
+        const chunk = allWords.slice(i, i + chunkSize);
+        if (anim === 'karaoke-sweep') {
+          const tStart = this.formatAssTime(chunk[0].start);
+          const tEnd = this.formatAssTime(Math.max(chunk[chunk.length - 1].end, chunk[0].start + 0.3));
+          const kLine = chunk.map(cw => {
+            const durCs = Math.max(10, Math.round((cw.end - cw.start) * 100));
+            return `{\\kf${durCs}}${this.escapeAss(cw.word)}`;
+          }).join(' ');
+          events.push(`Dialogue: 2,${tStart},${tEnd},Caption,,0,0,0,,${kLine}`);
+        } else {
+          for (let activeIdx = 0; activeIdx < chunk.length; activeIdx++) {
+            const w = chunk[activeIdx];
+            const tStart = this.formatAssTime(w.start);
+            const tEnd = this.formatAssTime(activeIdx === chunk.length - 1 ? Math.max(w.end, w.start + 0.15) : chunk[activeIdx + 1].start);
+            const line = chunk.map((cw, idx) => {
+              const clean = this.escapeAss(cw.word);
+              return idx === activeIdx ? `{\\c${highlightAss}&\\b1}${clean}` : `{\\c${primaryAss}&\\b1}${clean}`;
+            }).join(' ');
+            events.push(`Dialogue: 2,${tStart},${tEnd},Caption,,0,0,0,,${activeIdx === 0 ? animTag : ''}${line}`);
+          }
+        }
+        i += chunkSize;
       }
-      i += chunkSize;
     }
 
     // 2. Clean Motion Graphic Callout Badges in Top Safe Zone (never covers speaker's face!)
@@ -629,8 +713,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
       if (t1 <= t0 + 0.2) continue;
       const label = this.escapeAss(sec.motionGraphic.label);
       const sub = this.escapeAss(sec.motionGraphic.sublabel || '');
-      const text = sub ? `{\\c&H0094A3B8&\\fs28}${sub}\\N{\\c&H0000D7FF&\\fs42\\b1}${label}` : `{\\c&H0000D7FF&\\fs42\\b1}${label}`;
-      events.push(`Dialogue: 3,${this.formatAssTime(t0)},${this.formatAssTime(t1)},MotionBadge,,0,0,0,,{\\pos(540,240)\\an5\\fad(150,150)\\fscx90\\fscy90\\t(0,180,\\fscx100\\fscy100)}${text}`);
+      const yBadge = customTitle && !opts.hideTitle ? 340 : 240;
+      const text = sub ? `{\\c&H0094A3B8&\\fs28}${sub}\\N{\\c${highlightAss}&\\fs42\\b1}${label}` : `{\\c${highlightAss}&\\fs42\\b1}${label}`;
+      events.push(`Dialogue: 3,${this.formatAssTime(t0)},${this.formatAssTime(t1)},MotionBadge,,0,0,0,,{\\pos(540,${yBadge})\\an5\\fad(150,150)\\fscx90\\fscy90\\t(0,180,\\fscx100\\fscy100)}${text}`);
     }
 
     fs.writeFileSync(assPath, header + events.join('\n') + '\n', 'utf-8');
@@ -639,7 +724,12 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
   /**
    * Main AI Autopilot Pipeline: takes raw uploaded video and delivers final edited 9:16 MP4 + full report
    */
-  static async processFullVideo(rawVideoPath: string, originalName: string, jobId?: string): Promise<AutopilotEditResult> {
+  static async processFullVideo(
+    rawVideoPath: string,
+    originalName: string,
+    jobId?: string,
+    captionOptions: AutopilotCaptionOptions = {}
+  ): Promise<AutopilotEditResult> {
     const id = jobId || `ap_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
     const workDir = path.join(process.cwd(), 'storage', 'autopilot', id);
     const outDir = path.join(process.cwd(), 'output', 'autopilot');
@@ -734,10 +824,11 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
       this.setStatus(id, 'rendering', 85, 'Compositing B-roll, motion graphics, sound design & captions...');
       // Step 2: Generate ASS captions + Motion Graphic Badges
       const assPath = path.join(workDir, 'autopilot_captions.ass');
-      this.buildAutopilotAss(keepSegments, sections, assPath);
+      this.buildAutopilotAss(keepSegments, sections, assPath, captionOptions);
       const escapedAss = assPath.replace(/\\/g, '/').replace(/:/g, '\\:');
 
-      // Step 3: Build final composite (B-roll overlays + punch zooms + voice cleanup + BGM + SFX + captions)
+      // Step 3: Build pre-captions composite (B-roll + audio mix) so instant caption restyling takes ~2s!
+      const preCaptionsPath = path.join(workDir, 'pre_captions_9x16.mp4');
       const finalOutPath = path.join(outDir, `${id}_9x16.mp4`);
       const bgmSelection = SoundDesignSystem.selectBgm(transcript.text || 'tech');
       const bgmPath = path.join(process.cwd(), 'public', bgmSelection.trackPath.replace(/^\//, ''));
@@ -816,25 +907,48 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         audioMap = mixLabels[0];
       }
 
-      const fullFilter = [...vFilters, ...aFilters].join(';');
-      const finalArgs = [
-        ...inputs,
-        '-filter_complex', fullFilter,
-        '-map', '[vfinal]',
-        ...(audioMap ? ['-map', audioMap] : []),
-        '-t', String(editedDuration),
-        '-r', '30',
-        '-fps_mode', 'cfr',
-        ...(useNvenc
-          ? ['-c:v', 'h264_nvenc', '-preset', 'p4', '-cq', '19', '-b:v', '8500k']
-          : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19', '-threads', '0']),
+      const preCaptionsFilters = [...vFilters.slice(0, -1), ...aFilters];
+      const hasPreV = vFilters.length > 1;
+      if (hasPreV || aFilters.length > 0) {
+        const preVOut = brollInputs.length > 0 ? `[vb${brollInputs.length - 1}]` : '0:v';
+        const preArgs = [
+          ...inputs,
+          ...(preCaptionsFilters.length > 0 ? ['-filter_complex', preCaptionsFilters.join(';')] : []),
+          '-map', hasPreV ? preVOut : '0:v',
+          ...(audioMap ? ['-map', audioMap] : []),
+          '-t', String(editedDuration),
+          '-r', '30', '-fps_mode', 'cfr',
+          ...(useNvenc
+            ? ['-c:v', 'h264_nvenc', '-preset', 'p4', '-cq', '19', '-b:v', '8500k']
+            : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19', '-threads', '0']),
+          '-pix_fmt', 'yuv420p',
+          ...(audioMap ? ['-c:a', 'aac', '-b:a', '256k'] : []),
+          preCaptionsPath
+        ];
+        await this.runFfmpeg(preArgs);
+      } else {
+        fs.copyFileSync(baseCutPath, preCaptionsPath);
+      }
+
+      // Burn ASS captions & motion graphics onto preCaptionsPath -> finalOutPath
+      await this.runFfmpeg([
+        '-y', '-i', preCaptionsPath,
+        '-vf', `subtitles='${escapedAss}'`,
+        '-c:v', ...(useNvenc ? ['h264_nvenc', '-preset', 'p4', '-cq', '19', '-b:v', '8500k'] : ['libx264', '-preset', 'veryfast', '-crf', '19', '-threads', '0']),
         '-pix_fmt', 'yuv420p',
-        ...(audioMap ? ['-c:a', 'aac', '-b:a', '256k'] : []),
+        '-c:a', 'copy',
         '-movflags', '+faststart',
         finalOutPath
-      ];
+      ]);
 
-      await this.runFfmpeg(finalArgs);
+      this.jobCache.set(id, {
+        workDir,
+        preCaptionsPath,
+        keepSegments,
+        sections,
+        editedDuration,
+        hasAudio: probe.hasAudio
+      });
 
       const stats = fs.statSync(finalOutPath);
       const fileSizeMb = Number((stats.size / (1024 * 1024)).toFixed(2));
@@ -898,5 +1012,40 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
       this.setStatus(id, 'failed', 0, err.message || 'Autopilot edit failed');
       throw err;
     }
+  }
+
+  /**
+   * Instant 2-second caption/font/animation/title restyle without re-running Whisper or B-roll!
+   */
+  static async restyleCaptions(jobId: string, captionOptions: AutopilotCaptionOptions): Promise<{ success: boolean; videoUrl: string; fileSizeMb: number }> {
+    const cached = this.jobCache.get(jobId);
+    if (!cached || !fs.existsSync(cached.preCaptionsPath)) {
+      throw new Error('Autopilot job cache not found. Please run Auto-Edit first.');
+    }
+    const assPath = path.join(cached.workDir, 'autopilot_captions.ass');
+    this.buildAutopilotAss(cached.keepSegments, cached.sections, assPath, captionOptions);
+    const escapedAss = assPath.replace(/\\/g, '/').replace(/:/g, '\\:');
+
+    const outDir = path.join(process.cwd(), 'output', 'autopilot');
+    const newFilename = `${jobId}_styled_${Date.now()}_9x16.mp4`;
+    const finalOutPath = path.join(outDir, newFilename);
+    const useNvenc = this.isNvencSupported();
+
+    await this.runFfmpeg([
+      '-y', '-i', cached.preCaptionsPath,
+      '-vf', `subtitles='${escapedAss}'`,
+      '-c:v', ...(useNvenc ? ['h264_nvenc', '-preset', 'p4', '-cq', '19', '-b:v', '8500k'] : ['libx264', '-preset', 'veryfast', '-crf', '19', '-threads', '0']),
+      '-pix_fmt', 'yuv420p',
+      '-c:a', 'copy',
+      '-movflags', '+faststart',
+      finalOutPath
+    ]);
+
+    const stats = fs.statSync(finalOutPath);
+    return {
+      success: true,
+      videoUrl: `/output/autopilot/${newFilename}`,
+      fileSizeMb: Number((stats.size / (1024 * 1024)).toFixed(2))
+    };
   }
 }
