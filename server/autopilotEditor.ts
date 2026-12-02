@@ -362,9 +362,9 @@ export class AutopilotEditorService {
       });
     }
 
-    // Step C: Group clean words into natural continuous speech segments (cut gaps > 0.65s)
-    const GAP_THRESHOLD = 0.65;
-    const PAD = 0.14;
+    // Step C: Group clean words into sentence-level units (split on gaps > 0.45s OR sentence punctuation)
+    const GAP_THRESHOLD = 0.45;
+    const PAD = 0.11;
     const rawGroups: WordToken[][] = [];
     let currentGroup: WordToken[] = [];
 
@@ -375,15 +375,18 @@ export class AutopilotEditorService {
       } else {
         const prev = currentGroup[currentGroup.length - 1];
         const gap = w.start - prev.end;
-        if (gap > GAP_THRESHOLD) {
-          removedMistakes.push({
-            start: Number((prev.end + PAD).toFixed(2)),
-            end: Number(Math.max(prev.end + PAD, w.start - PAD).toFixed(2)),
-            duration: Number(Math.max(0.1, gap - 2 * PAD).toFixed(2)),
-            type: 'silence',
-            text: `[${gap.toFixed(1)}s pause]`,
-            reason: `Trimmed ${gap.toFixed(1)}s awkward pause while preserving natural breathing`
-          });
+        const endsSentence = /[.!?]$/.test(prev.word) && currentGroup.length >= 3;
+        if (gap > GAP_THRESHOLD || (endsSentence && gap >= 0.05)) {
+          if (gap > GAP_THRESHOLD) {
+            removedMistakes.push({
+              start: Number((prev.end + PAD).toFixed(2)),
+              end: Number(Math.max(prev.end + PAD, w.start - PAD).toFixed(2)),
+              duration: Number(Math.max(0.1, gap - 2 * PAD).toFixed(2)),
+              type: 'silence',
+              text: `[${gap.toFixed(1)}s pause]`,
+              reason: `Trimmed ${gap.toFixed(1)}s awkward pause while preserving natural breathing`
+            });
+          }
           rawGroups.push(currentGroup);
           currentGroup = [w];
         } else {
@@ -414,33 +417,46 @@ export class AutopilotEditorService {
 
     const dedupInput = filteredGroups.length > 0 ? filteredGroups : rawGroups;
 
-    // Step D2: Best-Take Selection — if the speaker recorded multiple takes of the same sentence/shot,
-    // keep the cleaner/later take and remove earlier duplicate retakes!
-    const normTokens = (grp: WordToken[]) =>
+    // Step D2: Strong Best-Take Deduplication — remove repeated takes/sentences (by content overlap OR shared 3-gram)
+    const STOP_WORDS = new Set(['so', 'look', 'now', 'and', 'the', 'a', 'an', 'is', 'are', 'to', 'it', 'in', 'of', 'on', 'for', 'this', 'that', 'you', 'we', 'i', 'me', 'my', 'be', 'do', 'if']);
+    const normAll = (grp: WordToken[]) =>
       grp.map(x => x.word.toLowerCase().replace(/[^a-z0-9]/g, '')).filter(t => t.length >= 2);
+    const normContent = (grp: WordToken[]) =>
+      normAll(grp).filter(t => !STOP_WORDS.has(t));
+    const hasShared3Gram = (a: string[], b: string[]) => {
+      if (a.length < 3 || b.length < 3) return false;
+      const aGrams = new Set<string>();
+      for (let k = 0; k <= a.length - 3; k++) aGrams.add(`${a[k]} ${a[k + 1]} ${a[k + 2]}`);
+      for (let k = 0; k <= b.length - 3; k++) {
+        if (aGrams.has(`${b[k]} ${b[k + 1]} ${b[k + 2]}`)) return true;
+      }
+      return false;
+    };
 
     const dropIndices = new Set<number>();
     for (let i = 0; i < dedupInput.length; i++) {
       if (dropIndices.has(i)) continue;
-      const aTokens = normTokens(dedupInput[i]);
-      if (aTokens.length < 3) continue;
-      const aSet = new Set(aTokens);
+      const aAll = normAll(dedupInput[i]);
+      const aContent = normContent(dedupInput[i]);
+      if (aAll.length < 3) continue;
+      const aSet = new Set(aContent.length >= 2 ? aContent : aAll);
 
       for (let j = i + 1; j < dedupInput.length; j++) {
         if (dropIndices.has(j)) continue;
-        const bTokens = normTokens(dedupInput[j]);
-        if (bTokens.length < 3) continue;
-        const bSet = new Set(bTokens);
+        const bAll = normAll(dedupInput[j]);
+        const bContent = normContent(dedupInput[j]);
+        if (bAll.length < 3) continue;
+        const bSet = new Set(bContent.length >= 2 ? bContent : bAll);
 
         let overlap = 0;
         for (const t of aSet) if (bSet.has(t)) overlap++;
         const jaccard = overlap / Math.max(1, Math.min(aSet.size, bSet.size));
-        const sameOpening = aTokens.slice(0, 3).join(' ') === bTokens.slice(0, 3).join(' ');
+        const shared3Gram = hasShared3Gram(aAll, bAll);
 
-        if (jaccard >= 0.55 || sameOpening) {
-          // Compare quality: prefer the more complete / later take (usually the final clean take)
-          const aScore = aTokens.length;
-          const bScore = bTokens.length + 2; // slight preference to later retake
+        if (jaccard >= 0.45 || shared3Gram) {
+          // Prefer the later take (creators repeat until they nail the final take!)
+          const aScore = aAll.length;
+          const bScore = bAll.length + 3;
           const dropIdx = bScore >= aScore ? i : j;
           const dropped = dedupInput[dropIdx];
           dropIndices.add(dropIdx);
@@ -450,7 +466,7 @@ export class AutopilotEditorService {
             duration: Number((dropped[dropped.length - 1].end - dropped[0].start).toFixed(2)),
             type: 'retake',
             text: dropped.map(x => x.word).join(' '),
-            reason: 'Removed duplicate/earlier retake — kept cleanest best take'
+            reason: 'Removed repeated take — kept best final delivery'
           });
           if (dropIdx === i) break;
         }
