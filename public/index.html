@@ -3188,6 +3188,7 @@
       const [autopilotStatus, setAutopilotStatus] = useState({ stage: 'idle', progress: 0, message: '' });
       const [autopilotResult, setAutopilotResult] = useState(null);
       const [autopilotError, setAutopilotError] = useState(null);
+      const [autopilotEditMode, setAutopilotEditMode] = useState('no_cut'); // 'no_cut' | 'full_cut'
       const [autopilotCaptionOpts, setAutopilotCaptionOpts] = useState({
         presetId: 'iman-gadzhi',
         fontFamily: 'Playfair Display',
@@ -3210,6 +3211,7 @@
         try {
           const qs = new URLSearchParams({
             filename: autopilotFile.name,
+            editMode: autopilotEditMode,
             presetId: autopilotCaptionOpts.presetId,
             fontFamily: autopilotCaptionOpts.fontFamily,
             fontSize: String(autopilotCaptionOpts.fontSize),
@@ -8660,6 +8662,44 @@
                       <span class="px-3 py-1 rounded-full text-[11px] font-black bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
                         ⚡ GTX 1650 NVENC + Whisper
                       </span>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setAutopilotEditMode('no_cut')}
+                        class={`p-3 rounded-xl border-2 text-left transition cursor-pointer ${
+                          autopilotEditMode === 'no_cut'
+                            ? 'bg-emerald-950/50 border-emerald-400 shadow-lg shadow-emerald-500/10'
+                            : 'bg-slate-950/70 border-slate-800 hover:border-slate-700'
+                        }`}
+                      >
+                        <div class="flex items-center justify-between">
+                          <span class="text-xs font-black text-white">🎬 No-Cut Polish (Pre-Cut 55s–1m Reel)</span>
+                          {autopilotEditMode === 'no_cut' && <span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-400 text-slate-950 font-black">ACTIVE</span>}
+                        </div>
+                        <p class="text-[11px] text-slate-400 mt-1">
+                          Koi cut nahi lagayega — aapki edited reel par Smooth Zoom, Clip-Change Flare/Flick, Stock B-Roll, SFX/BGM & Hinglish Captions lagayega.
+                        </p>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setAutopilotEditMode('full_cut')}
+                        class={`p-3 rounded-xl border-2 text-left transition cursor-pointer ${
+                          autopilotEditMode === 'full_cut'
+                            ? 'bg-indigo-950/50 border-indigo-400 shadow-lg shadow-indigo-500/10'
+                            : 'bg-slate-950/70 border-slate-800 hover:border-slate-700'
+                        }`}
+                      >
+                        <div class="flex items-center justify-between">
+                          <span class="text-xs font-black text-white">✂️ Full Auto-Cut + Edit (Raw Video)</span>
+                          {autopilotEditMode === 'full_cut' && <span class="text-[10px] px-2 py-0.5 rounded-full bg-indigo-400 text-slate-950 font-black">ACTIVE</span>}
+                        </div>
+                        <p class="text-[11px] text-slate-400 mt-1">
+                          Raw video se silences, fillers, retakes khud cut karke ≤ 1 min reel + B-roll, Zoom, SFX & Captions banayega.
+                        </p>
+                      </button>
                     </div>
 
                     <div class="flex flex-wrap items-center gap-4">

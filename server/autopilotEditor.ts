@@ -67,6 +67,7 @@ export interface EditableCaptionCue {
 }
 
 export interface AutopilotCaptionOptions {
+  editMode?: 'no_cut' | 'full_cut';
   presetId?: string;
   fontFamily?: string;
   fontSize?: number;
@@ -846,24 +847,66 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
       events.push(`Dialogue: 3,${this.formatAssTime(t0)},${this.formatAssTime(t1)},MotionBadge,,0,0,0,,{\\pos(540,${yBadge})\\an5\\fad(150,150)\\fscx90\\fscy90\\t(0,180,\\fscx100\\fscy100)}${text}`);
     }
 
+    // 3. Clip-Change Light Flare Flash Transitions (on detected scene_cut_* sections)
+    for (const sec of sections) {
+      if (sec.id.startsWith('scene_cut_')) {
+        const t0 = Math.max(0, sec.startTime - 0.04);
+        const t1 = t0 + 0.18;
+        events.push(`Dialogue: 5,${this.formatAssTime(t0)},${this.formatAssTime(t1)},MotionBadge,,0,0,0,,{\\pos(540,960)\\an5\\p1\\bord0\\shad0\\c&H00FFFFFF&\\alpha&H45&\\t(0,180,\\alpha&HFF&)}m 0 0 l 1080 0 1080 1920 0 1920`);
+      }
+    }
+
     fs.writeFileSync(assPath, header + events.join('\n') + '\n', 'utf-8');
+  }
+
+  private static detectSceneChanges(videoPath: string): Promise<number[]> {
+    return new Promise((resolve) => {
+      const proc = spawn(this.getFfmpegCmd(), [
+        '-hide_banner', '-i', videoPath,
+        '-vf', "select='gt(scene,0.28)',showinfo",
+        '-f', 'null', '-'
+      ]);
+      let stderr = '';
+      proc.stderr.on('data', d => { stderr += d.toString(); });
+      const timer = setTimeout(() => { try { proc.kill(); } catch {} resolve([]); }, 20000);
+      proc.on('close', () => {
+        clearTimeout(timer);
+        const times: number[] = [];
+        const regex = /pts_time:([0-9]+(?:\.[0-9]+)?)/g;
+        let m: RegExpExecArray | null;
+        while ((m = regex.exec(stderr)) !== null) {
+          const t = Number(parseFloat(m[1]).toFixed(2));
+          if (t > 0.6 && (times.length === 0 || t - times[times.length - 1] >= 1.2)) {
+            times.push(t);
+          }
+          if (times.length >= 12) break;
+        }
+        resolve(times);
+      });
+      proc.on('error', () => { clearTimeout(timer); resolve([]); });
+    });
+  }
+
+  private static buildNoCutCameraAndFlareFilter(sceneCuts: number[]): string {
+    const flickTerms = sceneCuts.slice(0, 10).map(t => `0.08*exp(-pow((in/30-${t})/0.12,2))`).join('+');
+    const zoomExpr = flickTerms ? `1.04+0.05*sin(in*0.02)+${flickTerms}` : `1.04+0.05*sin(in*0.02)`;
+    return `scale=1080:1920:flags=bicubic:force_original_aspect_ratio=increase,crop=1080:1920,zoompan=z='${zoomExpr}':x='iw/2-(iw/zoom/2)':y='(ih-ih/zoom)*0.33':d=1:s=1080x1920:fps=30,eq=contrast=1.06:brightness=0.015:saturation=1.08:gamma=1.02,unsharp=5:5:0.35:5:5:0.0`;
   }
 
   private static buildCameraFilter(idx: number, segDur: number): string {
     const dur = Math.max(0.5, Number(segDur.toFixed(2)));
     const grade = `eq=contrast=1.06:brightness=0.015:saturation=1.08:gamma=1.02,unsharp=5:5:0.35:5:5:0.0`;
-    // Alternate cinematic camera moves across cuts (never static!)
     const mode = idx === 0 ? 'punch_in' : (['smooth_zoom_in', 'zoom_out', 'pan_lr', 'punch_in'][idx % 4]);
     if (mode === 'punch_in') {
-      return `scale=1080:1920:flags=bicubic:force_original_aspect_ratio=increase,crop=1080:1920,scale=w='1080*(1+0.12*sin(min(1,t/0.45)*PI/2))':h='1920*(1+0.12*sin(min(1,t/0.45)*PI/2))':eval=frame:flags=bicubic,crop=1080:1920:'(iw-1080)/2':'(ih-1920)*0.30',${grade}`;
+      return `scale=1080:1920:flags=bicubic:force_original_aspect_ratio=increase,crop=1080:1920,zoompan=z='1+0.12*sin(min(1,(in/30)/0.45)*PI/2)':x='iw/2-(iw/zoom/2)':y='(ih-ih/zoom)*0.30':d=1:s=1080x1920:fps=30,${grade}`;
     }
     if (mode === 'smooth_zoom_in') {
-      return `scale=1080:1920:flags=bicubic:force_original_aspect_ratio=increase,crop=1080:1920,scale=w='1080*(1+0.10*min(1,t/${dur}))':h='1920*(1+0.10*min(1,t/${dur}))':eval=frame:flags=bicubic,crop=1080:1920:'(iw-1080)/2':'(ih-1920)*0.32',${grade}`;
+      return `scale=1080:1920:flags=bicubic:force_original_aspect_ratio=increase,crop=1080:1920,zoompan=z='1+0.10*min(1,(in/30)/${dur})':x='iw/2-(iw/zoom/2)':y='(ih-ih/zoom)*0.32':d=1:s=1080x1920:fps=30,${grade}`;
     }
     if (mode === 'zoom_out') {
-      return `scale=1080:1920:flags=bicubic:force_original_aspect_ratio=increase,crop=1080:1920,scale=w='1080*(1.12-0.12*min(1,t/${dur}))':h='1920*(1.12-0.12*min(1,t/${dur}))':eval=frame:flags=bicubic,crop=1080:1920:'(iw-1080)/2':'(ih-1920)*0.32',${grade}`;
+      return `scale=1080:1920:flags=bicubic:force_original_aspect_ratio=increase,crop=1080:1920,zoompan=z='1.12-0.12*min(1,(in/30)/${dur})':x='iw/2-(iw/zoom/2)':y='(ih-ih/zoom)*0.32':d=1:s=1080x1920:fps=30,${grade}`;
     }
-    return `scale=1080:1920:flags=bicubic:force_original_aspect_ratio=increase,crop=1080:1920,scale=1166:2074:flags=bicubic,crop=1080:1920:'(iw-1080)*min(1,t/${dur})':'(ih-1920)*0.35',${grade}`;
+    return `scale=1080:1920:flags=bicubic:force_original_aspect_ratio=increase,crop=1080:1920,zoompan=z='1.08':x='(iw-iw/zoom)*min(1,(in/30)/${dur})':y='(ih-ih/zoom)*0.35':d=1:s=1080x1920:fps=30,${grade}`;
   }
 
   /**
@@ -885,13 +928,64 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
       this.setStatus(id, 'analyzing', 10, 'Probing video metadata & extracting audio...');
       const probe = await this.probeVideo(rawVideoPath);
 
-      this.setStatus(id, 'transcribing', 22, 'Transcribing complete speech word-by-word...');
-      const transcript = await this.transcribeVideo(rawVideoPath, workDir);
+      const isNoCut = captionOptions.editMode === 'no_cut';
+      this.setStatus(id, 'transcribing', 22, isNoCut ? 'Transcribing speech & detecting clip transitions (No-Cut mode)...' : 'Transcribing complete speech word-by-word...');
+      const [transcript, detectedSceneCuts] = await Promise.all([
+        this.transcribeVideo(rawVideoPath, workDir),
+        isNoCut ? this.detectSceneChanges(rawVideoPath) : Promise.resolve([])
+      ]);
 
-      this.setStatus(id, 'cutting', 40, 'Removing pauses, fillers, stutters & finding best hook...');
-      const { keepSegments, removedMistakes, hookStatement } = this.buildSmartCuts(transcript.words, probe.duration);
+      this.setStatus(id, 'cutting', 40, isNoCut ? 'Keeping 100% of your cuts intact & planning B-roll/SFX...' : 'Removing pauses, fillers, stutters & finding best hook...');
+      let keepSegments: KeepSegment[];
+      let removedMistakes: RemovedMistake[];
+      let hookStatement: string;
+
+      if (isNoCut) {
+        keepSegments = [{
+          id: 'seg_full',
+          origStart: 0,
+          origEnd: Number(probe.duration.toFixed(2)),
+          newStart: 0,
+          newEnd: Number(probe.duration.toFixed(2)),
+          text: transcript.words.map(w => w.word).join(' '),
+          words: transcript.words,
+          isHook: true
+        }];
+        removedMistakes = [];
+        hookStatement = transcript.words.slice(0, 12).map(w => w.word).join(' ');
+      } else {
+        const cutRes = this.buildSmartCuts(transcript.words, probe.duration);
+        keepSegments = cutRes.keepSegments;
+        removedMistakes = cutRes.removedMistakes;
+        hookStatement = cutRes.hookStatement;
+      }
+
       const editedDuration = Number((keepSegments[keepSegments.length - 1]?.newEnd || probe.duration).toFixed(2));
       const sections = this.buildEditorialSections(keepSegments);
+
+      // In No-Cut mode, attach flick + flare + whoosh SFX cues at every detected clip-change timestamp
+      if (isNoCut && detectedSceneCuts.length > 0) {
+        detectedSceneCuts.forEach((tCut, idx) => {
+          sections.push({
+            id: `scene_cut_${idx + 1}`,
+            index: sections.length + 1,
+            startTime: tCut,
+            endTime: Math.min(editedDuration, Number((tCut + 0.4).toFixed(2))),
+            spokenText: '',
+            subject: 'Clip Transition Flare & Flick',
+            visualMode: 'speaker_punch',
+            cameraMove: 'punch_in',
+            transition: 'whoosh_cut',
+            sfx: {
+              id: idx % 2 === 0 ? 'whoosh' : 'swish',
+              name: idx % 2 === 0 ? 'Whoosh' : 'Swish',
+              file: idx % 2 === 0 ? 'whoosh.wav' : 'swish.wav',
+              time: Math.max(0, Number((tCut - 0.08).toFixed(2))),
+              reason: `Clip-change flare & flick transition at ${tCut}s`
+            }
+          });
+        });
+      }
 
       this.setStatus(id, 'broll', 55, 'Sourcing content-matched royalty-free B-roll...');
       const brollSections = sections.filter(s => s.visualMode === 'broll' && s.brollQuery);
@@ -922,8 +1016,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
       const baseCutPath = path.join(workDir, 'base_cut_9x16.mp4');
       const useNvenc = this.isNvencSupported();
 
-      if (keepSegments.length === 1 && keepSegments[0].origStart <= 0.1 && keepSegments[0].origEnd >= probe.duration - 0.1) {
-        const camVf = this.buildCameraFilter(0, probe.duration);
+      if (isNoCut || (keepSegments.length === 1 && keepSegments[0].origStart <= 0.1 && keepSegments[0].origEnd >= probe.duration - 0.1)) {
+        const camVf = isNoCut
+          ? this.buildNoCutCameraAndFlareFilter(detectedSceneCuts)
+          : this.buildCameraFilter(0, probe.duration);
         await this.runFfmpeg([
           '-y', '-i', rawVideoPath,
           '-vf', camVf,

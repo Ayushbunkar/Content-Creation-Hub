@@ -3366,6 +3366,7 @@ app.post('/api/autopilot/process', async (req, res) => {
     const writeStream = fs.createWriteStream(targetPath);
 
     const captionOptions = {
+      editMode: (req.query.editMode === 'no_cut' ? 'no_cut' : 'full_cut') as 'no_cut' | 'full_cut',
       presetId: req.query.presetId as string,
       fontFamily: req.query.fontFamily as string,
       fontSize: req.query.fontSize ? Number(req.query.fontSize) : undefined,
