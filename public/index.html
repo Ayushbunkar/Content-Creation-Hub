@@ -9175,6 +9175,27 @@
                             ))}
                           </div>
                         </div>
+
+                        {autopilotResult.qcReport && (
+                          <div class="bg-slate-900 border border-emerald-500/30 rounded-2xl p-4 space-y-2">
+                            <div class="flex items-center justify-between">
+                              <span class="text-xs font-black text-emerald-300 uppercase">🛡️ Final Quality Control & Colour Profile</span>
+                              <span class={`text-[10px] px-2 py-0.5 rounded-full font-black ${autopilotResult.qcReport.passed ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'}`}>
+                                {autopilotResult.qcReport.passed ? 'QC PASSED ✓' : 'QC WARN'}
+                              </span>
+                            </div>
+                            <div class="grid grid-cols-2 gap-1.5 text-[11px] text-slate-300">
+                              {(autopilotResult.qcReport.checks || []).map((c, ci) => (
+                                <div key={ci} class="bg-slate-950/80 px-2.5 py-1 rounded-lg border border-slate-800 truncate">✓ {c}</div>
+                              ))}
+                            </div>
+                            {autopilotResult.colourGradingProfile && (
+                              <div class="text-[10px] text-slate-400 bg-slate-950/60 px-2.5 py-1.5 rounded-lg border border-slate-800">
+                                🎨 Colour Grade: Contrast {autopilotResult.colourGradingProfile.contrast} • Saturation {autopilotResult.colourGradingProfile.saturation} • Gamma {autopilotResult.colourGradingProfile.gamma} • {autopilotResult.colourGradingProfile.skinTonePreservation}
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </div>
                     </div>
                   )}

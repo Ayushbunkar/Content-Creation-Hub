@@ -109,6 +109,23 @@ export interface AutopilotEditResult {
     name: string;
     detail: string;
   }>;
+  colourGradingProfile: {
+    contrast: number;
+    brightness: number;
+    saturation: number;
+    gamma: number;
+    sharpness: string;
+    skinTonePreservation: string;
+  };
+  qcReport: {
+    passed: boolean;
+    resolution: string;
+    fps: number;
+    durationSec: number;
+    hasAudio: boolean;
+    fileSizeMb: number;
+    checks: string[];
+  };
   timeline: {
     version: string;
     aspectRatio: '9:16';
@@ -1253,6 +1270,29 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         }
       }
 
+      const qcReport = {
+        passed: qcPassed,
+        resolution: `${qcProbe.width}x${qcProbe.height}`,
+        fps: qcProbe.fps || 30,
+        durationSec: Number(qcProbe.duration.toFixed(2)),
+        hasAudio: qcProbe.hasAudio,
+        fileSizeMb,
+        checks: [
+          `Resolution verified: ${qcProbe.width}x${qcProbe.height} (9:16)`,
+          `Frame rate: ${qcProbe.fps || 30} FPS H.264 MP4`,
+          `Audio stream: ${qcProbe.hasAudio ? 'Active (voice cleaned + ducked BGM)' : 'No audio track'}`,
+          `File integrity: ${fileSizeMb} MB (non-empty, faststart enabled)`
+        ]
+      };
+      const colourGradingProfile = {
+        contrast: 1.06,
+        brightness: 0.015,
+        saturation: 1.08,
+        gamma: 1.02,
+        sharpness: 'unsharp 5:5:0.35',
+        skinTonePreservation: 'Natural midtone balance, anti-orange saturation cap'
+      };
+
       this.setStatus(id, 'done', 100, 'AI Autopilot edit complete!');
 
       return {
@@ -1271,6 +1311,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         removedMistakes,
         brollOverview,
         animationsAndSfx,
+        colourGradingProfile,
+        qcReport,
         timeline: {
           version: '1.0',
           aspectRatio: '9:16',
