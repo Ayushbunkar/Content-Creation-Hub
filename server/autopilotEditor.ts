@@ -249,26 +249,30 @@ export class AutopilotEditorService {
     if (fs.existsSync(jsonOut)) {
       try {
         const raw = JSON.parse(fs.readFileSync(jsonOut, 'utf-8'));
+        const cleanTok = (s: string) => String(s || '').replace(/[^a-zA-Z0-9\s\'\?!,.-]/g, '').trim();
         const words: WordToken[] = [];
         if (Array.isArray(raw.words)) {
           for (const w of raw.words) {
-            if (w.word && typeof w.start === 'number' && typeof w.end === 'number') {
-              words.push({ word: String(w.word).trim(), start: w.start, end: Math.max(w.start + 0.05, w.end) });
+            const cw = cleanTok(w.word);
+            if (cw && typeof w.start === 'number' && typeof w.end === 'number') {
+              words.push({ word: cw, start: w.start, end: Math.max(w.start + 0.05, w.end) });
             }
           }
-        } else if (Array.isArray(raw.segments)) {
+        }
+        if (words.length === 0 && Array.isArray(raw.segments)) {
           for (const seg of raw.segments) {
             if (Array.isArray(seg.words)) {
               for (const w of seg.words) {
-                if (w.word && typeof w.start === 'number' && typeof w.end === 'number') {
-                  words.push({ word: String(w.word).trim(), start: w.start, end: Math.max(w.start + 0.05, w.end) });
+                const cw = cleanTok(w.word);
+                if (cw && typeof w.start === 'number' && typeof w.end === 'number') {
+                  words.push({ word: cw, start: w.start, end: Math.max(w.start + 0.05, w.end) });
                 }
               }
             }
           }
         }
         return {
-          text: raw.text || words.map(w => w.word).join(' '),
+          text: words.map(w => w.word).join(' ') || cleanTok(raw.text || ''),
           language: raw.language || 'en',
           words
         };
@@ -845,6 +849,23 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     fs.writeFileSync(assPath, header + events.join('\n') + '\n', 'utf-8');
   }
 
+  private static buildCameraFilter(idx: number, segDur: number): string {
+    const dur = Math.max(0.5, Number(segDur.toFixed(2)));
+    const grade = `eq=contrast=1.06:brightness=0.015:saturation=1.08:gamma=1.02,unsharp=5:5:0.35:5:5:0.0`;
+    // Alternate cinematic camera moves across cuts (never static!)
+    const mode = idx === 0 ? 'punch_in' : (['smooth_zoom_in', 'zoom_out', 'pan_lr', 'punch_in'][idx % 4]);
+    if (mode === 'punch_in') {
+      return `scale=1080:1920:flags=bicubic:force_original_aspect_ratio=increase,crop=1080:1920,scale=w='1080*(1+0.12*sin(min(1,t/0.45)*PI/2))':h='1920*(1+0.12*sin(min(1,t/0.45)*PI/2))':eval=frame:flags=bicubic,crop=1080:1920:'(iw-1080)/2':'(ih-1920)*0.30',${grade}`;
+    }
+    if (mode === 'smooth_zoom_in') {
+      return `scale=1080:1920:flags=bicubic:force_original_aspect_ratio=increase,crop=1080:1920,scale=w='1080*(1+0.10*min(1,t/${dur}))':h='1920*(1+0.10*min(1,t/${dur}))':eval=frame:flags=bicubic,crop=1080:1920:'(iw-1080)/2':'(ih-1920)*0.32',${grade}`;
+    }
+    if (mode === 'zoom_out') {
+      return `scale=1080:1920:flags=bicubic:force_original_aspect_ratio=increase,crop=1080:1920,scale=w='1080*(1.12-0.12*min(1,t/${dur}))':h='1920*(1.12-0.12*min(1,t/${dur}))':eval=frame:flags=bicubic,crop=1080:1920:'(iw-1080)/2':'(ih-1920)*0.32',${grade}`;
+    }
+    return `scale=1080:1920:flags=bicubic:force_original_aspect_ratio=increase,crop=1080:1920,scale=1166:2074:flags=bicubic,crop=1080:1920:'(iw-1080)*min(1,t/${dur})':'(ih-1920)*0.35',${grade}`;
+  }
+
   /**
    * Main AI Autopilot Pipeline: takes raw uploaded video and delivers final edited 9:16 MP4 + full report
    */
@@ -902,9 +923,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
       const useNvenc = this.isNvencSupported();
 
       if (keepSegments.length === 1 && keepSegments[0].origStart <= 0.1 && keepSegments[0].origEnd >= probe.duration - 0.1) {
+        const camVf = this.buildCameraFilter(0, probe.duration);
         await this.runFfmpeg([
           '-y', '-i', rawVideoPath,
-          '-vf', 'scale=1080:1920:flags=bicubic:force_original_aspect_ratio=increase,crop=1080:1920,eq=contrast=1.06:brightness=0.02:saturation=1.10',
+          '-vf', camVf,
           '-r', '30', '-fps_mode', 'cfr',
           ...(useNvenc ? ['-c:v', 'h264_nvenc', '-preset', 'p4', '-cq', '19'] : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19', '-threads', '0']),
           '-pix_fmt', 'yuv420p',
@@ -916,12 +938,15 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         const concatInputs: string[] = [];
         for (let idx = 0; idx < keepSegments.length; idx++) {
           const s = keepSegments[idx];
+          const segDur = Math.max(0.3, s.origEnd - s.origStart);
+          const camVf = this.buildCameraFilter(idx, segDur);
           segParts.push(
-            `[0:v]trim=start=${s.origStart}:end=${s.origEnd},setpts=PTS-STARTPTS,scale=1080:1920:flags=bicubic:force_original_aspect_ratio=increase,crop=1080:1920,eq=contrast=1.06:brightness=0.02:saturation=1.10[v${idx}]`
+            `[0:v]trim=start=${s.origStart}:end=${s.origEnd},setpts=PTS-STARTPTS,${camVf}[v${idx}]`
           );
           if (probe.hasAudio) {
+            const fadeOutStart = Math.max(0.05, Number((segDur - 0.03).toFixed(2)));
             segParts.push(
-              `[0:a]atrim=start=${s.origStart}:end=${s.origEnd},asetpts=PTS-STARTPTS[a${idx}]`
+              `[0:a]atrim=start=${s.origStart}:end=${s.origEnd},asetpts=PTS-STARTPTS,afade=t=in:st=0:d=0.025,afade=t=out:st=${fadeOutStart}:d=0.025[a${idx}]`
             );
             concatInputs.push(`[v${idx}][a${idx}]`);
           } else {
@@ -1010,7 +1035,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
       const aFilters: string[] = [];
       const mixLabels: string[] = [];
       if (probe.hasAudio) {
-        aFilters.push(`[0:a]highpass=f=85,lowpass=f=12000,acompressor=threshold=-18dB:ratio=3:attack=5:release=50,loudnorm=I=-16:TP=-1.5:LRA=11[voice]`);
+        aFilters.push(`[0:a]highpass=f=80,lowpass=f=13000,afftdn=nf=-22,acompressor=threshold=-18dB:ratio=3:attack=5:release=50,loudnorm=I=-16:TP=-1.5:LRA=11[voice]`);
         mixLabels.push('[voice]');
       }
       if (bgmInputIdx >= 0) {
@@ -1078,8 +1103,13 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         hasAudio: probe.hasAudio
       });
 
+      // Quality Control Pass on final output
+      const qcProbe = await this.probeVideo(finalOutPath);
       const stats = fs.statSync(finalOutPath);
       const fileSizeMb = Number((stats.size / (1024 * 1024)).toFixed(2));
+      const qcPassed = qcProbe.width === 1080 && qcProbe.height === 1920 && qcProbe.duration > 0.5 && fileSizeMb > 0.05;
+      console.log(`[AutopilotEditor][${id}] QC Check: ${qcPassed ? 'PASSED' : 'WARN'} (${qcProbe.width}x${qcProbe.height}, ${qcProbe.duration.toFixed(2)}s, audio=${qcProbe.hasAudio}, ${fileSizeMb} MB)`);
+
       const editedTranscript = keepSegments.map(s => s.text).filter(Boolean).join(' ');
       const captionCues = this.buildCaptionCues(keepSegments);
 
