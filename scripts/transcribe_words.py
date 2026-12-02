@@ -281,6 +281,8 @@ def main():
             "word_timestamps": True,
             "beam_size": 1,
             "condition_on_previous_text": False,
+            "vad_filter": True,
+            "vad_parameters": dict(min_silence_duration_ms=400, speech_pad_ms=200),
             "task": task
         }
         if whisper_lang:

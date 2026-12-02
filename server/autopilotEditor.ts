@@ -58,6 +58,14 @@ export interface EditorialSection {
   };
 }
 
+export interface EditableCaptionCue {
+  id: string;
+  start: number;
+  end: number;
+  text: string;
+  words: WordToken[];
+}
+
 export interface AutopilotCaptionOptions {
   presetId?: string;
   fontFamily?: string;
@@ -69,12 +77,14 @@ export interface AutopilotCaptionOptions {
   customTitle?: string;
   hideTitle?: boolean;
   hideCaptions?: boolean;
+  customCues?: EditableCaptionCue[];
 }
 
 export interface AutopilotEditResult {
   success: boolean;
   jobId: string;
   videoUrl: string;
+  preCaptionsUrl: string;
   fileSizeMb: number;
   originalDuration: number;
   editedDuration: number;
@@ -82,6 +92,7 @@ export interface AutopilotEditResult {
   language: string;
   hookStatement: string;
   editedTranscript: string;
+  captionCues: EditableCaptionCue[];
   removedMistakes: RemovedMistake[];
   brollOverview: Array<{
     sectionIndex: number;
@@ -230,7 +241,7 @@ export class AutopilotEditorService {
       const proc = spawn(py, [scriptPath, wavPath, jsonOut, '--model', 'tiny', '--hinglish']);
       let err = '';
       proc.stderr.on('data', d => { err += d.toString(); });
-      const timer = setTimeout(() => { try { proc.kill(); } catch {} resolve(); }, 120000);
+      const timer = setTimeout(() => { try { proc.kill(); } catch {} resolve(); }, 420000);
       proc.on('close', () => { clearTimeout(timer); resolve(); });
       proc.on('error', () => { clearTimeout(timer); resolve(); });
     });
@@ -396,7 +407,95 @@ export class AutopilotEditorService {
       filteredGroups.push(g);
     }
 
-    const finalGroups = filteredGroups.length > 0 ? filteredGroups : rawGroups;
+    const dedupInput = filteredGroups.length > 0 ? filteredGroups : rawGroups;
+
+    // Step D2: Best-Take Selection — if the speaker recorded multiple takes of the same sentence/shot,
+    // keep the cleaner/later take and remove earlier duplicate retakes!
+    const normTokens = (grp: WordToken[]) =>
+      grp.map(x => x.word.toLowerCase().replace(/[^a-z0-9]/g, '')).filter(t => t.length >= 2);
+
+    const dropIndices = new Set<number>();
+    for (let i = 0; i < dedupInput.length; i++) {
+      if (dropIndices.has(i)) continue;
+      const aTokens = normTokens(dedupInput[i]);
+      if (aTokens.length < 3) continue;
+      const aSet = new Set(aTokens);
+
+      for (let j = i + 1; j < dedupInput.length; j++) {
+        if (dropIndices.has(j)) continue;
+        const bTokens = normTokens(dedupInput[j]);
+        if (bTokens.length < 3) continue;
+        const bSet = new Set(bTokens);
+
+        let overlap = 0;
+        for (const t of aSet) if (bSet.has(t)) overlap++;
+        const jaccard = overlap / Math.max(1, Math.min(aSet.size, bSet.size));
+        const sameOpening = aTokens.slice(0, 3).join(' ') === bTokens.slice(0, 3).join(' ');
+
+        if (jaccard >= 0.55 || sameOpening) {
+          // Compare quality: prefer the more complete / later take (usually the final clean take)
+          const aScore = aTokens.length;
+          const bScore = bTokens.length + 2; // slight preference to later retake
+          const dropIdx = bScore >= aScore ? i : j;
+          const dropped = dedupInput[dropIdx];
+          dropIndices.add(dropIdx);
+          removedMistakes.push({
+            start: Number(dropped[0].start.toFixed(2)),
+            end: Number(dropped[dropped.length - 1].end.toFixed(2)),
+            duration: Number((dropped[dropped.length - 1].end - dropped[0].start).toFixed(2)),
+            type: 'retake',
+            text: dropped.map(x => x.word).join(' '),
+            reason: 'Removed duplicate/earlier retake — kept cleanest best take'
+          });
+          if (dropIdx === i) break;
+        }
+      }
+    }
+
+    let finalGroups = dedupInput.filter((_, idx) => !dropIndices.has(idx));
+    if (finalGroups.length === 0) finalGroups = dedupInput;
+
+    // Step D3: Target <= 56s Reel Condensation — keep full narrative arc (Hook + Key Middle + Conclusion)
+    const MAX_REEL_SEC = 56;
+    const groupDur = (g: WordToken[]) => Math.max(0.4, (g[g.length - 1].end + PAD) - Math.max(0, g[0].start - PAD));
+    let totalKeepDur = finalGroups.reduce((acc, g) => acc + groupDur(g), 0);
+
+    if (totalKeepDur > MAX_REEL_SEC && finalGroups.length > 3) {
+      const hookTriggers = ['secret', 'mistake', 'never', 'always', 'best', 'how', 'why', 'stop', 'free', 'ai', 'million', 'fast', 'truth', 'biggest', 'important', 'step'];
+      const scored = finalGroups.map((g, idx) => {
+        const text = g.map(w => w.word).join(' ').toLowerCase();
+        let score = Math.min(8, g.length * 0.35);
+        if (/\d/.test(text)) score += 3;
+        for (const k of hookTriggers) if (text.includes(k)) score += 2;
+        if (idx === 0) score += 100; // Always keep Opening Hook
+        if (idx === finalGroups.length - 1) score += 80; // Always keep Conclusion
+        return { idx, g, dur: groupDur(g), score };
+      });
+
+      // Pick highest-value segments in priority order until we approach 56s, then re-sort chronologically
+      const byPriority = [...scored].sort((a, b) => b.score - a.score);
+      const selectedIdx = new Set<number>();
+      let accDur = 0;
+      for (const item of byPriority) {
+        if (accDur + item.dur <= MAX_REEL_SEC || selectedIdx.size < 2) {
+          selectedIdx.add(item.idx);
+          accDur += item.dur;
+        }
+      }
+      for (const item of scored) {
+        if (!selectedIdx.has(item.idx)) {
+          removedMistakes.push({
+            start: Number(item.g[0].start.toFixed(2)),
+            end: Number(item.g[item.g.length - 1].end.toFixed(2)),
+            duration: Number(item.dur.toFixed(2)),
+            type: 'retake',
+            text: item.g.map(x => x.word).join(' '),
+            reason: 'Condensed lower-priority filler beat to keep reel crisp under 60s'
+          });
+        }
+      }
+      finalGroups = scored.filter(s => selectedIdx.has(s.idx)).map(s => s.g);
+    }
 
     // Step E: Compute KeepSegments with continuous timeline mapping
     let cursor = 0;
@@ -601,6 +700,28 @@ export class AutopilotEditorService {
     return (text || '').replace(/\\/g, '').replace(/[{}]/g, '').trim();
   }
 
+  private static buildCaptionCues(keepSegments: KeepSegment[]): EditableCaptionCue[] {
+    const allWords = keepSegments.flatMap(s => s.words);
+    const cues: EditableCaptionCue[] = [];
+    let i = 0;
+    let cIdx = 1;
+    while (i < allWords.length) {
+      const chunkSize = Math.min(3, allWords.length - i);
+      const chunk = allWords.slice(i, i + chunkSize);
+      const start = Number(chunk[0].start.toFixed(2));
+      const end = Number(Math.max(chunk[chunk.length - 1].end, start + 0.25).toFixed(2));
+      cues.push({
+        id: `cue_${cIdx++}`,
+        start,
+        end,
+        text: chunk.map(w => w.word).join(' '),
+        words: chunk
+      });
+      i += chunkSize;
+    }
+    return cues;
+  }
+
   private static hexToAssColor(hex?: string, fallback = '&H00FFFFFF'): string {
     if (!hex) return fallback;
     const clean = hex.replace('#', '').trim();
@@ -670,38 +791,41 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
     // 1. Word-by-word highlighted spoken captions with preset animation
     if (!opts.hideCaptions) {
-      const allWords = keepSegments.flatMap(s => s.words);
       let animTag = '';
       if (anim === 'pop-bounce') animTag = '{\\fscx122\\fscy122\\t(0,110,\\fscx100\\fscy100)}';
       else if (anim === 'fade-blur' || anim === 'fade') animTag = '{\\fad(150,100)}';
       else if (anim === 'slide-up') animTag = '{\\fad(100,80)\\fscy86\\t(0,100,\\fscy100)}';
       else if (anim === 'glitch-pop') animTag = '{\\fscx118\\fscy86\\t(0,80,\\fscx100\\fscy100)}';
 
-      let i = 0;
-      while (i < allWords.length) {
-        const chunkSize = Math.min(3, allWords.length - i);
-        const chunk = allWords.slice(i, i + chunkSize);
+      const cuesList = Array.isArray(opts.customCues) && opts.customCues.length > 0
+        ? opts.customCues
+        : this.buildCaptionCues(keepSegments);
+
+      for (const cue of cuesList) {
+        const editedWords = (cue.text || '').trim().split(/\s+/).filter(Boolean);
+        if (editedWords.length === 0) continue;
+        const cStart = cue.start;
+        const cEnd = Math.max(cue.end, cStart + 0.25);
+        const step = (cEnd - cStart) / editedWords.length;
+
         if (anim === 'karaoke-sweep') {
-          const tStart = this.formatAssTime(chunk[0].start);
-          const tEnd = this.formatAssTime(Math.max(chunk[chunk.length - 1].end, chunk[0].start + 0.3));
-          const kLine = chunk.map(cw => {
-            const durCs = Math.max(10, Math.round((cw.end - cw.start) * 100));
-            return `{\\kf${durCs}}${this.escapeAss(cw.word)}`;
-          }).join(' ');
-          events.push(`Dialogue: 2,${tStart},${tEnd},Caption,,0,0,0,,${kLine}`);
+          const durCs = Math.max(10, Math.round(step * 100));
+          const kLine = editedWords.map(w => `{\\kf${durCs}}${this.escapeAss(w)}`).join(' ');
+          events.push(`Dialogue: 2,${this.formatAssTime(cStart)},${this.formatAssTime(cEnd)},Caption,,0,0,0,,${kLine}`);
         } else {
-          for (let activeIdx = 0; activeIdx < chunk.length; activeIdx++) {
-            const w = chunk[activeIdx];
-            const tStart = this.formatAssTime(w.start);
-            const tEnd = this.formatAssTime(activeIdx === chunk.length - 1 ? Math.max(w.end, w.start + 0.15) : chunk[activeIdx + 1].start);
-            const line = chunk.map((cw, idx) => {
-              const clean = this.escapeAss(cw.word);
+          for (let activeIdx = 0; activeIdx < editedWords.length; activeIdx++) {
+            const origW = cue.words?.[activeIdx];
+            const wStart = (origW && editedWords.length === cue.words.length) ? origW.start : (cStart + activeIdx * step);
+            const wEnd = (origW && editedWords.length === cue.words.length)
+              ? (activeIdx === editedWords.length - 1 ? cEnd : cue.words[activeIdx + 1].start)
+              : (cStart + (activeIdx + 1) * step);
+            const line = editedWords.map((w, idx) => {
+              const clean = this.escapeAss(w);
               return idx === activeIdx ? `{\\c${highlightAss}&\\b1}${clean}` : `{\\c${primaryAss}&\\b1}${clean}`;
             }).join(' ');
-            events.push(`Dialogue: 2,${tStart},${tEnd},Caption,,0,0,0,,${activeIdx === 0 ? animTag : ''}${line}`);
+            events.push(`Dialogue: 2,${this.formatAssTime(wStart)},${this.formatAssTime(Math.max(wEnd, wStart + 0.1))},Caption,,0,0,0,,${activeIdx === 0 ? animTag : ''}${line}`);
           }
         }
-        i += chunkSize;
       }
     }
 
@@ -941,6 +1065,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         finalOutPath
       ]);
 
+      // Expose clean pre-captions video in output/autopilot so browser renders 0ms live caption overlay!
+      const cleanPublicPath = path.join(outDir, `${id}_clean_9x16.mp4`);
+      try { fs.copyFileSync(preCaptionsPath, cleanPublicPath); } catch {}
+
       this.jobCache.set(id, {
         workDir,
         preCaptionsPath,
@@ -953,6 +1081,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
       const stats = fs.statSync(finalOutPath);
       const fileSizeMb = Number((stats.size / (1024 * 1024)).toFixed(2));
       const editedTranscript = keepSegments.map(s => s.text).filter(Boolean).join(' ');
+      const captionCues = this.buildCaptionCues(keepSegments);
 
       const brollOverview = sections
         .filter(s => s.brollUrl)
@@ -988,6 +1117,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         success: true,
         jobId: id,
         videoUrl: `/output/autopilot/${id}_9x16.mp4`,
+        preCaptionsUrl: `/output/autopilot/${id}_clean_9x16.mp4`,
         fileSizeMb,
         originalDuration: Number(probe.duration.toFixed(2)),
         editedDuration,
@@ -995,6 +1125,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         language: transcript.language,
         hookStatement,
         editedTranscript,
+        captionCues,
         removedMistakes,
         brollOverview,
         animationsAndSfx,
