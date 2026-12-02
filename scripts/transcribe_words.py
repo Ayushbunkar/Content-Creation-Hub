@@ -266,7 +266,7 @@ def main():
 
     initial_prompt = None
     if hinglish_mode or whisper_lang == "hi":
-        initial_prompt = "Aap sabhi ka swagat hai dosto, aaj hum baat karenge. Ye ek Hinglish video hai jisme Hindi aur English boli gayi hai."
+        initial_prompt = "Hinglish and English creator video. Clear spoken sentences about AI, coding, software, business, productivity."
 
     if use_faster:
         print(f"Loading faster-whisper CTranslate2 model '{args.model}' (compute_type=int8)...")

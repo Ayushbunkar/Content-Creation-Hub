@@ -3172,6 +3172,7 @@
 
       // ================= AI AUTOPILOT VIDEO EDITOR STATE ================= //
       const AUTOPILOT_CAPTION_PRESETS = [
+        { id: 'iman-gadzhi', name: 'Iman Gadzhi Editorial', font: 'Playfair Display', fontSize: 54, color: '#F8FAFC', highlightColor: '#E2B874', animation: 'fade-blur' },
         { id: 'hormozi-bold', name: 'Hormozi Viral Pop', font: 'Montserrat', fontSize: 64, color: '#FFFFFF', highlightColor: '#00FF66', animation: 'pop-bounce' },
         { id: 'viral-high-energy', name: 'High-Energy Reels', font: 'Oswald', fontSize: 68, color: '#FFFFFF', highlightColor: '#FFD700', animation: 'karaoke-sweep' },
         { id: 'podcast-two-tone', name: 'Podcast Two-Tone', font: 'Poppins', fontSize: 58, color: '#E2E8F0', highlightColor: '#38BDF8', animation: 'word-by-word' },
@@ -3188,12 +3189,12 @@
       const [autopilotResult, setAutopilotResult] = useState(null);
       const [autopilotError, setAutopilotError] = useState(null);
       const [autopilotCaptionOpts, setAutopilotCaptionOpts] = useState({
-        presetId: 'hormozi-bold',
-        fontFamily: 'Montserrat',
-        fontSize: 64,
-        textColor: '#FFFFFF',
-        highlightColor: '#00FF66',
-        animation: 'pop-bounce',
+        presetId: 'iman-gadzhi',
+        fontFamily: 'Playfair Display',
+        fontSize: 54,
+        textColor: '#F8FAFC',
+        highlightColor: '#E2B874',
+        animation: 'fade-blur',
         position: 'lower-third',
         customTitle: '',
         hideTitle: false,
