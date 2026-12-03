@@ -921,9 +921,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
   }
 
   private static buildNoCutCameraAndFlareFilter(sceneCuts: number[]): string {
-    const flickTerms = sceneCuts.slice(0, 10).map(t => `0.08*exp(-pow((in/30-${t})/0.12,2))`).join('+');
-    const zoomExpr = flickTerms ? `1.04+0.05*sin(in*0.02)+${flickTerms}` : `1.04+0.05*sin(in*0.02)`;
-    return `scale=1080:1920:flags=bicubic:force_original_aspect_ratio=increase,crop=1080:1920,zoompan=z='${zoomExpr}':x='iw/2-(iw/zoom/2)':y='(ih-ih/zoom)*0.33':d=1:s=1080x1920:fps=30,eq=contrast=1.06:brightness=0.015:saturation=1.08:gamma=1.02,unsharp=5:5:0.35:5:5:0.0`;
+    const flickTerms = sceneCuts.slice(0, 10).map(t => `0.10*exp(-pow((in/30-${t})/0.12,2))`).join('+');
+    const zoomExpr = flickTerms ? `1.05+0.06*sin(in*0.022)+${flickTerms}` : `1.05+0.06*sin(in*0.022)`;
+    return `scale=1080:1920:flags=bicubic:force_original_aspect_ratio=increase,crop=1080:1920,zoompan=z='${zoomExpr}':x='(iw-iw/zoom)*(0.5+0.18*sin(in*0.015))':y='(ih-ih/zoom)*0.33':d=1:s=1080x1920:fps=30,eq=contrast=1.06:brightness=0.015:saturation=1.08:gamma=1.02,unsharp=5:5:0.35:5:5:0.0`;
   }
 
   private static buildCameraFilter(idx: number, segDur: number): string {
