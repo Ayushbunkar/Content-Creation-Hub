@@ -795,9 +795,12 @@ def analyze_chat_spikes(messages, bucket_sec=10, rolling_window_sec=300, min_mul
         hook_tpl = VIRAL_HOOK_TEMPLATES[(rank - 1) % len(VIRAL_HOOK_TEMPLATES)]
 
         # Context-aware high-CTR viral hook based on what chat was screaming about
-        if any(k in combined_context for k in ['car', 'drive', 'cops', 'police', 'crash', 'driving', 'road', 'gta']):
+        if any(k in combined_context for k in ['cops', 'police', 'gta', 'arrest']):
             sentiment = "High Speed Chase / Driving Action"
             hook = pick_unique(CONTEXT_HOOK_POOLS["chase"], hook_tpl[0])
+        elif any(k in combined_context for k in ['car', 'drive', 'crash', 'driving', 'road']):
+            sentiment = "High-Speed Action / Clutch Moment"
+            hook = pick_unique(CONTEXT_HOOK_POOLS["clutch"], hook_tpl[0])
         elif any(k in combined_context for k in ['die', 'dead', 'khatam', 'kill', 'rip', 'killed', 'wasted']):
             sentiment = "Instant Disaster / Death"
             hook = pick_unique(CONTEXT_HOOK_POOLS["death"], hook_tpl[0])

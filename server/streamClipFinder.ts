@@ -556,6 +556,7 @@ export class StreamClipFinderService {
     // If a cached raw clip already exists for this moment, reuse it instantly (0s download)
     let usedRawCache = false;
     if (fs.existsSync(cachedRawPath) && (await this.isValidVideo(cachedRawPath))) {
+      await this.ensureBrowserH264(cachedRawPath);
       console.log(`[streamClipper] ⚡ FAST RE-RENDER: Using cached raw video for Moment #${moment.rank}! (0s download)`);
       try {
         fs.copyFileSync(cachedRawPath, tempRawPath);
@@ -789,9 +790,12 @@ export class StreamClipFinderService {
       if (!fs.existsSync(cachedRawPath)) {
         try { fs.copyFileSync(tempRawPath, cachedRawPath); } catch (e) {}
       }
-    } else if (!usedRawCache && !fs.existsSync(cachedRawPath)) {
-      // Save pristine raw clip to persistent cache for instant 2-second re-renders!
-      try { fs.copyFileSync(tempRawPath, cachedRawPath); } catch (e) {}
+    } else if (!usedRawCache) {
+      await this.ensureBrowserH264(tempRawPath);
+      if (!fs.existsSync(cachedRawPath)) {
+        // Save pristine H.264 raw clip to persistent cache for instant 2-second re-renders & browser preview!
+        try { fs.copyFileSync(tempRawPath, cachedRawPath); } catch (e) {}
+      }
     }
 
     // Step 2: Calculate exact on-screen hook Y-position per framing mode and generate Center Hook + Spoken captions
@@ -1191,8 +1195,8 @@ Dialogue: 2,0:00:00.00,${durStr},CenterHook,,0,0,0,,{\\pos(540,${dividerY || 768
         '-r', '30',
         '-fps_mode', 'cfr',
         ...(nvenc
-          ? ['-c:v', 'h264_nvenc', '-preset', 'p4', '-cq', '19', '-b:v', '8500k', '-maxrate', '12000k', '-bufsize', '16000k']
-          : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19', '-threads', '0', '-b:v', '8500k', '-maxrate', '12000k', '-bufsize', '16000k']),
+          ? ['-c:v', 'h264_nvenc', '-preset', 'p4', '-cq', '17', '-b:v', '10000k', '-maxrate', '15000k', '-bufsize', '20000k']
+          : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '17', '-threads', '0', '-b:v', '10000k', '-maxrate', '15000k', '-bufsize', '20000k']),
         '-pix_fmt', 'yuv420p',
         '-af', 'aresample=async=1:first_pts=0',
         '-c:a', 'aac',
@@ -1220,6 +1224,43 @@ Dialogue: 2,0:00:00.00,${durStr},CenterHook,,0,0,0,,{\\pos(540,${dividerY || 768
       };
       runEncode(useNvenc);
     });
+  }
+
+  private static async ensureBrowserH264(videoPath: string): Promise<void> {
+    if (!fs.existsSync(videoPath)) return;
+    try {
+      const probe = spawnSync('ffprobe', [
+        '-v', 'quiet', '-select_streams', 'v:0',
+        '-show_entries', 'stream=codec_name',
+        '-of', 'default=noprint_wrappers=1:nokey=1', videoPath
+      ], { timeout: 5000 });
+      const codec = (probe.stdout?.toString() || '').trim().toLowerCase();
+      if (codec === 'h264') return;
+      console.log(`[streamClipper] Converting ${codec || 'unknown'} -> browser-playable H.264 1080p for ${path.basename(videoPath)}...`);
+      const tmpH264 = `${videoPath}.h264.mp4`;
+      const useNvenc = this.isNvencSupported();
+      await new Promise<void>((resolve) => {
+        const proc = spawn(this.getFfmpegCmd(), [
+          '-y', '-i', videoPath,
+          ...(useNvenc
+            ? ['-c:v', 'h264_nvenc', '-preset', 'p4', '-cq', '16', '-b:v', '10000k']
+            : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '17', '-threads', '0']),
+          '-pix_fmt', 'yuv420p',
+          '-c:a', 'aac', '-b:a', '192k',
+          '-movflags', '+faststart',
+          tmpH264
+        ]);
+        proc.on('close', (code) => {
+          if (code === 0 && fs.existsSync(tmpH264) && fs.statSync(tmpH264).size > 50000) {
+            try { fs.renameSync(tmpH264, videoPath); } catch {}
+          } else {
+            try { if (fs.existsSync(tmpH264)) fs.unlinkSync(tmpH264); } catch {}
+          }
+          resolve();
+        });
+        proc.on('error', () => resolve());
+      });
+    } catch {}
   }
 
   private static _nvencSupported: boolean | null = null;
