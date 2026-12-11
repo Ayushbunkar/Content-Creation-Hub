@@ -659,13 +659,17 @@ export class StreamClipFinderService {
         }
         ffmpegArgs.push(
           '-t', String(durSec),
+          '-vf', 'setpts=PTS-STARTPTS',
           '-c:v', 'libx264',
           '-preset', 'veryfast',
           '-crf', '18',
-          '-af', 'aresample=async=1:first_pts=0',
+          '-g', '30',
+          '-keyint_min', '30',
+          '-af', 'asetpts=PTS-STARTPTS,aresample=async=1:first_pts=0',
           '-c:a', 'aac',
           '-b:a', '192k',
           '-avoid_negative_ts', 'make_zero',
+          '-shortest',
           '-movflags', '+faststart',
           tempRawPath
         );
@@ -1188,20 +1192,24 @@ Dialogue: 2,0:00:00.00,${durStr},CenterHook,,0,0,0,,{\\pos(540,${dividerY || 768
       const useNvenc = this.isNvencSupported();
       const buildArgs = (nvenc: boolean) => [
         '-y',
+        '-fflags', '+genpts',
         '-i', inputPath,
         '-filter_complex', filterComplex,
         '-map', '[v]',
         '-map', '0:a?',
         '-r', '30',
         '-fps_mode', 'cfr',
+        '-g', '30',
+        '-keyint_min', '30',
         ...(nvenc
           ? ['-c:v', 'h264_nvenc', '-preset', 'p4', '-cq', '17', '-b:v', '10000k', '-maxrate', '15000k', '-bufsize', '20000k']
           : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '17', '-threads', '0', '-b:v', '10000k', '-maxrate', '15000k', '-bufsize', '20000k']),
         '-pix_fmt', 'yuv420p',
-        '-af', 'aresample=async=1:first_pts=0',
+        '-af', 'asetpts=PTS-STARTPTS,aresample=async=1:first_pts=0',
         '-c:a', 'aac',
         '-b:a', '256k',
         '-avoid_negative_ts', 'make_zero',
+        '-shortest',
         '-movflags', '+faststart',
         outputPath
       ];
@@ -1230,23 +1238,46 @@ Dialogue: 2,0:00:00.00,${durStr},CenterHook,,0,0,0,,{\\pos(540,${dividerY || 768
     if (!fs.existsSync(videoPath)) return;
     try {
       const probe = spawnSync('ffprobe', [
-        '-v', 'quiet', '-select_streams', 'v:0',
-        '-show_entries', 'stream=codec_name',
-        '-of', 'default=noprint_wrappers=1:nokey=1', videoPath
+        '-v', 'quiet',
+        '-show_entries', 'stream=codec_type,codec_name,start_time',
+        '-of', 'csv=p=0', videoPath
       ], { timeout: 5000 });
-      const codec = (probe.stdout?.toString() || '').trim().toLowerCase();
-      if (codec === 'h264') return;
-      console.log(`[streamClipper] Converting ${codec || 'unknown'} -> browser-playable H.264 1080p for ${path.basename(videoPath)}...`);
+      const lines = (probe.stdout?.toString() || '').trim().split(/\r?\n/);
+      let codec = '';
+      let vStart = 0;
+      let aStart = 0;
+      for (const line of lines) {
+        const parts = line.split(',');
+        if (parts.length >= 2) {
+          const name = (parts[0] || '').trim().toLowerCase();
+          const type = (parts[1] || '').trim().toLowerCase();
+          const st = parseFloat(parts[2] || '0') || 0;
+          if (type === 'video') { codec = name; vStart = st; }
+          if (type === 'audio') { aStart = st; }
+        }
+      }
+      const needsSyncFix = Math.abs(vStart - aStart) > 0.15 || vStart > 0.15 || aStart > 0.15;
+      if (codec === 'h264' && !needsSyncFix) return;
+      const trimStart = Math.max(0, Math.max(vStart, aStart));
+      console.log(`[streamClipper] Normalizing ${codec || 'unknown'} (vStart=${vStart.toFixed(2)}s, aStart=${aStart.toFixed(2)}s) -> zero-start H.264 for ${path.basename(videoPath)}...`);
       const tmpH264 = `${videoPath}.h264.mp4`;
       const useNvenc = this.isNvencSupported();
       await new Promise<void>((resolve) => {
         const proc = spawn(this.getFfmpegCmd(), [
-          '-y', '-i', videoPath,
+          '-y',
+          ...(trimStart > 0.15 ? ['-ss', trimStart.toFixed(3)] : []),
+          '-i', videoPath,
+          '-vf', 'setpts=PTS-STARTPTS',
+          '-g', '30',
+          '-keyint_min', '30',
           ...(useNvenc
             ? ['-c:v', 'h264_nvenc', '-preset', 'p4', '-cq', '16', '-b:v', '10000k']
             : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '17', '-threads', '0']),
           '-pix_fmt', 'yuv420p',
+          '-af', 'asetpts=PTS-STARTPTS,aresample=async=1:first_pts=0',
           '-c:a', 'aac', '-b:a', '192k',
+          '-avoid_negative_ts', 'make_zero',
+          '-shortest',
           '-movflags', '+faststart',
           tmpH264
         ]);
