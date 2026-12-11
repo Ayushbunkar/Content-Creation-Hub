@@ -117,11 +117,15 @@ export class InstagramPublisher {
 
         const containerData = await containerRes.json();
         if (!containerRes.ok || !containerData.id) {
+          const rawMsg = containerData.error?.message || `Instagram container creation failed: HTTP ${containerRes.status}`;
+          const isBlocked = containerData.error?.code === 200 || /api access blocked/i.test(rawMsg);
           return {
             platform: 'instagram',
             success: false,
             status: 'failed',
-            error: containerData.error?.message || `Instagram container creation failed: HTTP ${containerRes.status}`,
+            error: isBlocked
+              ? `Meta blocked API access (Code ${containerData.error?.code || 200}). Click Reconnect Instagram or check Meta App Dashboard permissions.`
+              : rawMsg,
             publishedAt: new Date().toISOString()
           };
         }

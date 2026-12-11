@@ -154,6 +154,14 @@ export class YouTubePublisher {
               },
               body: JSON.stringify(metadata)
             });
+          } else {
+            return {
+              platform: 'youtube',
+              success: false,
+              status: 'failed',
+              error: `YouTube login expired/revoked — click Reconnect YouTube (${refreshed.error || 'Refresh token invalid'})`,
+              publishedAt: new Date().toISOString()
+            };
           }
         }
 
