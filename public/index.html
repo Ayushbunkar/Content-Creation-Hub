@@ -2191,7 +2191,7 @@
       const [activeWordIndex, setActiveWordIndex] = useState(-1);
       const [groupingMode, setGroupingMode] = useState('smart-phrase');
       const [selectedWordLoc, setSelectedWordLoc] = useState(null); // { segIdx, wordIdx }
-      const [timelineZoom, setTimelineZoom] = useState(1);
+      const [capTimelineZoom, setCapTimelineZoom] = useState(1);
       const [hoveredTemplateId, setHoveredTemplateId] = useState(null);
       const [galleryViewMode, setGalleryViewMode] = useState('grid'); // grid, compact, list
       const [galleryCollection, setGalleryCollection] = useState('all'); // all, trending, recommended, favorites, recent, mine
@@ -11926,22 +11926,22 @@
                               <div class="flex items-center justify-between text-[11px]">
                                 <span class="font-bold text-slate-300 uppercase tracking-wider">🎞️ Caption Timeline ({segments.length} blocks)</span>
                                 <div class="flex items-center gap-1.5">
-                                  <button type="button" onClick={() => setTimelineZoom(z => Math.max(0.5, +(z - 0.25).toFixed(2)))} class="px-1.5 py-0.5 bg-slate-800 hover:bg-slate-700 rounded text-slate-300 font-bold">-</button>
-                                  <span class="text-[10px] font-mono text-slate-400">{Math.round(timelineZoom * 100)}%</span>
-                                  <button type="button" onClick={() => setTimelineZoom(z => Math.min(4, +(z + 0.25).toFixed(2)))} class="px-1.5 py-0.5 bg-slate-800 hover:bg-slate-700 rounded text-slate-300 font-bold">+</button>
+                                  <button type="button" onClick={() => setCapTimelineZoom(z => Math.max(0.5, +(z - 0.25).toFixed(2)))} class="px-1.5 py-0.5 bg-slate-800 hover:bg-slate-700 rounded text-slate-300 font-bold">-</button>
+                                  <span class="text-[10px] font-mono text-slate-400">{Math.round(capTimelineZoom * 100)}%</span>
+                                  <button type="button" onClick={() => setCapTimelineZoom(z => Math.min(4, +(z + 0.25).toFixed(2)))} class="px-1.5 py-0.5 bg-slate-800 hover:bg-slate-700 rounded text-slate-300 font-bold">+</button>
                                 </div>
                               </div>
                               <div
                                 class="relative h-14 bg-slate-950 border border-slate-800 rounded-lg overflow-x-auto custom-scrollbar select-none"
                                 onClick={(e) => {
                                   const rect = e.currentTarget.getBoundingClientRect();
-                                  const totalW = Math.max(rect.width, (videoDuration || 30) * 32 * timelineZoom);
+                                  const totalW = Math.max(rect.width, (videoDuration || 30) * 32 * capTimelineZoom);
                                   const clickX = e.clientX - rect.left + e.currentTarget.scrollLeft;
                                   const targetSec = Math.max(0, Math.min(videoDuration || 30, (clickX / totalW) * (videoDuration || 30)));
                                   seekTo(targetSec);
                                 }}
                               >
-                                <div class="relative h-full" style={{ width: `${Math.max(100, Math.round(100 * timelineZoom))}%`, minWidth: '100%' }}>
+                                <div class="relative h-full" style={{ width: `${Math.max(100, Math.round(100 * capTimelineZoom))}%`, minWidth: '100%' }}>
                                   {/* Playhead Needle */}
                                   <div
                                     class="absolute top-0 bottom-0 w-0.5 bg-rose-500 z-20 pointer-events-none"
