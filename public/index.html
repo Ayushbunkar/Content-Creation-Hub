@@ -5598,15 +5598,19 @@
         const template = activeCapProject?.caption_template || 'minimal-white';
         const s = customStyle;
 
+        const previewScale = aspectRatioPreview === '9:16' ? 0.36 : 0.42;
         const baseStyle = {
           fontFamily: s.fontFamily,
-          fontSize: `${Math.round(s.fontSize * (aspectRatioPreview === '9:16' ? 0.8 : 0.65))}px`,
+          fontSize: `${Math.max(13, Math.round(s.fontSize * previewScale))}px`,
           fontWeight: s.fontWeight,
           color: s.color,
           letterSpacing: `${s.letterSpacing}px`,
           lineHeight: s.lineHeight,
           textAlign: s.alignment,
-          marginBottom: `${s.verticalOffset}px`
+          marginBottom: `${Math.min(90, Math.round(s.verticalOffset * 0.35))}px`,
+          maxWidth: '92%',
+          marginLeft: 'auto',
+          marginRight: 'auto'
         };
 
         if (template === 'minimal-white') {

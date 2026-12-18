@@ -293,7 +293,7 @@ def main():
     hinglish_mode = args.hinglish
 
     if req_lang in ("hinglish", "roman_hindi", "bilingual"):
-        whisper_lang = None if req_lang == "hinglish" else "hi"
+        whisper_lang = "hi"  # Lock to Hindi+English code-switching so Whisper never hallucinates Chinese/other scripts
         hinglish_mode = True
         task = "transcribe"
     elif req_lang == "en_translate":
@@ -324,9 +324,8 @@ def main():
     initial_prompt = None
     if hinglish_mode or whisper_lang == "hi":
         initial_prompt = (
-            "Toh guys, aaj main aapko ek bahut interesting AI tool dikhane wala hoon. "
-            "Isme LangGraph, OpenAI, Claude, Gemini, ChatGPT, Python, JavaScript, TypeScript, "
-            "React, Next.js, API, MCP, RAG, Docker, GitHub, VS Code, FastAPI aur automation workflows use hote hain."
+            "नमस्ते दोस्तों, aaj main aapko ek bahut interesting AI tool dikhane wala hoon. "
+            "Coding, AI agent, LangGraph, ChatGPT, workflow, project, automation."
         )
 
     if use_faster:
@@ -340,10 +339,13 @@ def main():
 
         transcribe_kwargs = {
             "word_timestamps": True,
-            "beam_size": 1,
+            "beam_size": 3,
+            "temperature": 0.0,
             "condition_on_previous_text": False,
+            "no_speech_threshold": 0.5,
+            "compression_ratio_threshold": 2.2,
             "vad_filter": True,
-            "vad_parameters": dict(min_silence_duration_ms=400, speech_pad_ms=200),
+            "vad_parameters": dict(min_silence_duration_ms=350, speech_pad_ms=180),
             "task": task
         }
         if whisper_lang:
@@ -459,6 +461,33 @@ def main():
 
     if not duration and segments_out:
         duration = segments_out[-1]["end"]
+
+    # Auto-chunk long segments into snappy 3-5 word Reels/Shorts captions using word timestamps
+    # so each line changes right when it is spoken instead of covering the whole screen!
+    chunked_segments = []
+    for seg in segments_out:
+        words = seg.get("words") or []
+        if len(words) <= 5:
+            chunked_segments.append(seg)
+            continue
+        buf = []
+        for idx, w in enumerate(words):
+            buf.append(w)
+            nxt = words[idx + 1] if idx + 1 < len(words) else None
+            gap = (nxt["start"] - w["end"]) if nxt else 0
+            ends_punct = bool(re.search(r'[.!?।,]$', w["word"]))
+            if len(buf) >= 5 or (len(buf) >= 3 and (ends_punct or gap > 0.35)) or idx == len(words) - 1:
+                chunked_segments.append({
+                    "id": len(chunked_segments) + 1,
+                    "start": buf[0]["start"],
+                    "end": max(buf[0]["start"] + 0.25, buf[-1]["end"]),
+                    "text": " ".join(x["word"] for x in buf).strip(),
+                    "words": buf
+                })
+                buf = []
+    for i, s in enumerate(chunked_segments):
+        s["id"] = i + 1
+    segments_out = chunked_segments
 
     final_lang = "hinglish" if hinglish_mode else detected_lang
     if task == "translate":
