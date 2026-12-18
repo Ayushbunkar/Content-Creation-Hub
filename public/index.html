@@ -2168,6 +2168,12 @@
       const [editingWordVal, setEditingWordVal] = useState('');
       const [rawSrtText, setRawSrtText] = useState('');
       const [rawSrtStatus, setRawSrtStatus] = useState('');
+      const [fillerMode, setFillerMode] = useState('preserve');
+      const [bilingualLayout, setBilingualLayout] = useState('together');
+      const [showDictModal, setShowDictModal] = useState(false);
+      const [customDict, setCustomDict] = useState([]);
+      const [newDictWrong, setNewDictWrong] = useState('');
+      const [newDictCorrect, setNewDictCorrect] = useState('');
 
       // Video Player & Preview State
       const videoRef = useRef(null);
@@ -5384,6 +5390,62 @@
         a.download = `${(activeCapProject.title || 'caption-project').replace(/[^a-z0-9_-]+/gi, '_')}.caption-project.json`;
         a.click();
         URL.revokeObjectURL(url);
+      };
+
+      const handleTransformLanguage = async (nextLang, nextFiller, nextBilingual) => {
+        if (!activeCapProject?.id || !activeCapProject?.transcript_json) return;
+        try {
+          const res = await fetch(`/api/caption-studio/projects/${activeCapProject.id}/transform-language`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              languageMode: nextLang || transcribeLang,
+              fillerMode: nextFiller || fillerMode,
+              bilingualLayout: nextBilingual || bilingualLayout
+            })
+          });
+          const data = await res.json();
+          if (data.success && data.transcript_json) {
+            setActiveCapProject(prev => ({ ...prev, transcript_json: data.transcript_json, language: data.language }));
+          }
+        } catch (e) {
+          console.error('Language transform failed:', e);
+        }
+      };
+
+      const openDictionaryModal = async () => {
+        try {
+          const res = await fetch('/api/caption-studio/dictionary');
+          const data = await res.json();
+          if (data.success) setCustomDict(data.entries || []);
+        } catch {}
+        setShowDictModal(true);
+      };
+
+      const saveDictionaryEntries = async (entries) => {
+        setCustomDict(entries);
+        try {
+          await fetch('/api/caption-studio/dictionary', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ entries })
+          });
+        } catch {}
+      };
+
+      const jumpToNextUncertainWord = () => {
+        const segs = activeCapProject?.transcript_json?.segments || [];
+        for (let sI = 0; sI < segs.length; sI++) {
+          const words = segs[sI].words || [];
+          for (let wI = 0; wI < words.length; wI++) {
+            const prob = words[wI].probability ?? words[wI].score ?? 1;
+            if (prob < 0.85 && (words[wI].start > videoCurrentTime + 0.05 || sI > (selectedWordLoc?.segIdx ?? -1))) {
+              seekTo(words[wI].start);
+              setSelectedWordLoc({ segIdx: sI, wordIdx: wI });
+              return;
+            }
+          }
+        }
       };
 
       // Video Controls
@@ -11618,23 +11680,65 @@
                           </span>
                         </div>
 
-                        {/* Whisper Controls */}
-                        <div class="flex items-center space-x-2.5">
+                        {/* Whisper & Hinglish Language Intelligence Controls */}
+                        <div class="flex flex-wrap items-center gap-2">
                           <select
                             value={transcribeLang}
-                            onChange={(e) => setTranscribeLang(e.target.value)}
+                            onChange={(e) => {
+                              const nextL = e.target.value;
+                              setTranscribeLang(nextL);
+                              if (activeCapProject?.transcript_json && ['hinglish', 'hi', 'en_translate', 'roman_hindi', 'bilingual'].includes(nextL)) {
+                                handleTransformLanguage(nextL, fillerMode, bilingualLayout);
+                              }
+                            }}
                             class="bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                            title="5 Caption Language Modes (switches instantly without re-transcribing!)"
                           >
-                            <option value="hinglish">🔀 Hinglish (Spoken Hindi in English Letters - "Bhai Ye Dekho")</option>
-                            <option value="en_translate">🌐 English Translation (Spoken Hindi → English Subtitles)</option>
-                            <option value="auto">🌐 Language: Auto-Detect</option>
-                            <option value="hi">🇮🇳 Hindi (हिन्दी)</option>
-                            <option value="en">🇺🇸 English (Native English)</option>
-                            <option value="es">🇪🇸 Spanish</option>
-                            <option value="fr">🇫🇷 French</option>
-                            <option value="de">🇩🇪 German</option>
-                            <option value="ja">🇯🇵 Japanese</option>
+                            <option value="hinglish">🇮🇳 Mode 1: Natural Hinglish (Default — "Bhai Ye Dekho")</option>
+                            <option value="hi">अ Mode 2: Pure Hindi — Devanagari ("मैं आज...")</option>
+                            <option value="en_translate">🇺🇸 Mode 3: Pure English Translation</option>
+                            <option value="roman_hindi">🔤 Mode 4: Roman Hindi ("Aaj mausam...")</option>
+                            <option value="bilingual">🔀 Mode 5: Bilingual (Hinglish + English)</option>
+                            <option value="auto">🌐 Auto-Detect</option>
+                            <option value="en">🇬🇧 Native English</option>
                           </select>
+
+                          <select
+                            value={fillerMode}
+                            onChange={(e) => {
+                              const nextF = e.target.value;
+                              setFillerMode(nextF);
+                              if (activeCapProject?.transcript_json) {
+                                handleTransformLanguage(transcribeLang, nextF, bilingualLayout);
+                              }
+                            }}
+                            class="bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-slate-200 focus:outline-none"
+                            title="Filler Word Cleanup (Preserves 'toh', 'matlab', 'yaar', 'bhai', 'guys')"
+                          >
+                            <option value="preserve">💬 Fillers: Preserve Everything</option>
+                            <option value="remove_fillers">🧹 Remove Umm/Uhh Only</option>
+                            <option value="smart_podcast">🎙️ Smart Podcast Cleanup</option>
+                          </select>
+
+                          <button
+                            type="button"
+                            onClick={openDictionaryModal}
+                            class="px-2.5 py-1.5 bg-slate-950 hover:bg-slate-800 border border-slate-700 rounded-xl text-xs font-bold text-amber-300 cursor-pointer"
+                            title="Custom Hinglish & Technical Vocabulary Dictionary"
+                          >
+                            📖 Dictionary
+                          </button>
+
+                          {activeCapProject?.transcript_json && (
+                            <button
+                              type="button"
+                              onClick={() => handleTransformLanguage(transcribeLang, fillerMode, bilingualLayout)}
+                              class="px-2.5 py-1.5 bg-indigo-950/70 hover:bg-indigo-900 border border-indigo-700/60 rounded-xl text-xs font-bold text-indigo-300 cursor-pointer"
+                              title="Normalize Hinglish spelling, punctuation & tech terms without re-transcribing"
+                            >
+                              ✨ Normalize
+                            </button>
+                          )}
 
                           <select
                             value={transcribeModel}
@@ -11658,6 +11762,65 @@
                             <span>{isTranscribing ? `⏳ Transcribing (${transcribeProgress}%)` : (activeCapProject.transcript_json ? '🔄 Re-Transcribe' : '🎙️ Transcribe Audio')}</span>
                           </button>
                         </div>
+
+                        {/* Custom Hinglish & Tech Vocabulary Dictionary Modal */}
+                        {showDictModal && (
+                          <div class="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setShowDictModal(false)}>
+                            <div class="bg-slate-900 border border-slate-700 rounded-2xl p-5 max-w-lg w-full space-y-4 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+                              <div class="flex items-center justify-between">
+                                <div>
+                                  <h3 class="text-sm font-black text-white">📖 Custom Hinglish & Tech Dictionary</h3>
+                                  <p class="text-[11px] text-slate-400">Brand names, technical terms (LangGraph, MCP) & Hinglish spellings</p>
+                                </div>
+                                <button type="button" onClick={() => setShowDictModal(false)} class="text-slate-400 hover:text-white font-bold">✕</button>
+                              </div>
+                              <div class="flex gap-2">
+                                <input type="text" placeholder="ASR / wrong (e.g. lang graph)" value={newDictWrong} onChange={(e) => setNewDictWrong(e.target.value)} class="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-white" />
+                                <input type="text" placeholder="Correct (e.g. LangGraph)" value={newDictCorrect} onChange={(e) => setNewDictCorrect(e.target.value)} class="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-white" />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (!newDictWrong.trim() || !newDictCorrect.trim()) return;
+                                    saveDictionaryEntries([...customDict, { wrong: newDictWrong.trim(), correct: newDictCorrect.trim(), category: 'tech' }]);
+                                    setNewDictWrong('');
+                                    setNewDictCorrect('');
+                                  }}
+                                  class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg font-bold text-xs"
+                                >
+                                  + Add
+                                </button>
+                              </div>
+                              <div class="max-h-56 overflow-y-auto space-y-1.5 custom-scrollbar">
+                                {customDict.map((entry, idx) => (
+                                  <div key={idx} class="flex items-center justify-between bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs">
+                                    <span><span class="text-rose-400 line-through mr-2">{entry.wrong}</span> → <span class="text-emerald-400 font-bold ml-1">{entry.correct}</span></span>
+                                    <button type="button" onClick={() => saveDictionaryEntries(customDict.filter((_, i) => i !== idx))} class="text-slate-500 hover:text-rose-400">🗑️</button>
+                                  </div>
+                                ))}
+                              </div>
+                              <div class="flex items-center justify-between pt-2 border-t border-slate-800">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const blob = new Blob([JSON.stringify(customDict, null, 2)], { type: 'application/json' });
+                                    const u = URL.createObjectURL(blob);
+                                    const a = document.createElement('a'); a.href = u; a.download = 'hinglish-dictionary.json'; a.click();
+                                  }}
+                                  class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-bold"
+                                >
+                                  ⬇️ Export Dictionary
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => { setShowDictModal(false); handleTransformLanguage(transcribeLang, fillerMode, bilingualLayout); }}
+                                  class="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold"
+                                >
+                                  ✅ Apply to Current Transcript
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        )}
                       </div>
 
                       {/* MAIN TWO-COLUMN STUDIO */}
@@ -11938,6 +12101,9 @@
                                     <button onClick={handleRedo} disabled={redoStack.length === 0} class="hover:text-indigo-400 disabled:opacity-30">
                                       ↪ Redo ({redoStack.length})
                                     </button>
+                                    <button type="button" onClick={jumpToNextUncertainWord} class="text-amber-400 hover:underline font-bold" title="Jump to next low/medium confidence word to verify audio">
+                                      ⚠️ Next Uncertain
+                                    </button>
                                   </div>
                                   <div class="flex items-center space-x-2">
                                     <button
@@ -12115,6 +12281,9 @@
                                           <span class="text-[9px] text-slate-500 self-center mr-1">Double-click word to fix:</span>
                                           {seg.words.map((w, wIdx) => {
                                             const isWordActive = videoCurrentTime >= w.start && videoCurrentTime <= w.end;
+                                            const prob = w.probability ?? w.score ?? 1;
+                                            const isLowConf = prob < 0.65;
+                                            const isMedConf = prob >= 0.65 && prob < 0.85;
                                             const wKey = `${idx}-${wIdx}`;
                                             if (editingWordKey === wKey) {
                                               return (
@@ -12145,13 +12314,17 @@
                                                   setEditingWordKey(wKey);
                                                   setEditingWordVal(w.word);
                                                 }}
-                                                title="Click to select & seek • Double-click to edit spelling"
+                                                title={`Confidence: ${Math.round(prob * 100)}% • Click to seek & verify audio • Double-click to edit`}
                                                 class={`px-1.5 py-0.5 rounded text-[10px] font-mono transition ${
                                                   (selectedWordLoc?.segIdx === idx && selectedWordLoc?.wordIdx === wIdx)
                                                     ? 'bg-indigo-600 text-white ring-1 ring-amber-400 font-bold'
                                                     : isWordActive
                                                       ? 'bg-yellow-400 text-black font-bold'
-                                                      : 'bg-slate-900 text-slate-300 hover:bg-indigo-900/60 hover:text-white border border-slate-800'
+                                                      : isLowConf
+                                                        ? 'bg-rose-950/70 text-rose-200 border border-rose-500/80 underline decoration-wavy decoration-rose-400'
+                                                        : isMedConf
+                                                          ? 'bg-amber-950/50 text-amber-200 border border-amber-500/60'
+                                                          : 'bg-slate-900 text-slate-300 hover:bg-indigo-900/60 hover:text-white border border-slate-800'
                                                 }`}
                                               >
                                                 {w.word}

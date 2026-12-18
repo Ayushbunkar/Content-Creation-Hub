@@ -56,8 +56,65 @@ COMMON_HINGLISH_WORDS = {
     'खेल': 'khel', 'खेला': 'khela', 'मजा': 'maza', 'आया': 'aaya', 'आएगा': 'aayega', 'रुको': 'ruko',
     'एक': 'ek', 'दो': 'do', 'तीन': 'teen', 'चार': 'char', 'पाँच': 'paanch', 'दस': 'das',
     'गाड़ी': 'gaadi', 'बंदे': 'bande', 'ओपी': 'op', 'क्लच': 'clutch', 'सीन': 'scene',
-    'अरे': 'arey', 'यार': 'yaar', 'भाई': 'bhai', 'लेट्स': 'lets', 'गो': 'go'
+    'अरे': 'arey', 'यार': 'yaar', 'भाई': 'bhai', 'लेट्स': 'lets', 'गो': 'go',
+    'वाला': 'wala', 'वाले': 'wale', 'वाली': 'wali', 'आपको': 'aapko', 'मुझको': 'mujhko', 'मुझे': 'mujhe',
+    'बहुत': 'bahut', 'काफ़ी': 'kaafi', 'काफी': 'kaafi', 'सारे': 'saare', 'सारा': 'saara',
+    'दिखाने': 'dikhane', 'बताने': 'batane', 'बनाने': 'banane', 'समझ': 'samajh', 'करने': 'karne',
+    'चलिए': 'chaliye', 'शुरू': 'shuru', 'करते': 'karte', 'कैसे': 'kaise', 'पता': 'pata',
+    'काम': 'kaam', 'समय': 'samay', 'टाइम': 'time', 'टूल': 'tool', 'टूल्स': 'tools',
+    'प्रोजेक्ट': 'project', 'वर्कफ़्लो': 'workflow', 'वर्कफ्लो': 'workflow', 'एजेंट': 'agent',
+    'कोडिंग': 'coding', 'ऑटोमेट': 'automate', 'ऑटोमेशन': 'automation', 'इंटरनेट': 'internet',
+    'एआई': 'AI', 'चैटजीपीटी': 'ChatGPT', 'ओपनएआई': 'OpenAI', 'लैंगग्राफ': 'LangGraph',
+    'लैंगचेन': 'LangChain', 'पायथन': 'Python', 'रिएक्ट': 'React', 'डेटाबेस': 'database',
+    'एपीआई': 'API', 'गिटहब': 'GitHub', 'डॉकर': 'Docker', 'क्लाउड': 'cloud', 'मॉडल': 'model',
+    'ट्रेन': 'train', 'ईमेल': 'email', 'सेंड': 'send', 'मार्केट': 'market', 'मौसम': 'mausam',
+    'दिलचस्प': 'interesting', 'इंपॉर्टेंट': 'important', 'जरूरी': 'zaroori', 'शायद': 'shayad'
 }
+
+TECH_VOCAB_CANONICAL = {
+    'ai': 'AI', 'api': 'API', 'mcp': 'MCP', 'rag': 'RAG', 'vs code': 'VS Code',
+    'vscode': 'VS Code', 'next.js': 'Next.js', 'nextjs': 'Next.js', 'next js': 'Next.js',
+    'langgraph': 'LangGraph', 'lang graph': 'LangGraph', 'langchain': 'LangChain', 'lang chain': 'LangChain',
+    'openai': 'OpenAI', 'open ai': 'OpenAI', 'chatgpt': 'ChatGPT', 'chat gpt': 'ChatGPT',
+    'claude': 'Claude', 'gemini': 'Gemini', 'python': 'Python', 'javascript': 'JavaScript',
+    'typescript': 'TypeScript', 'react': 'React', 'docker': 'Docker', 'kubernetes': 'Kubernetes',
+    'github': 'GitHub', 'postgresql': 'PostgreSQL', 'fastapi': 'FastAPI', 'fast api': 'FastAPI',
+    'youtube': 'YouTube', 'instagram': 'Instagram', 'reels': 'Reels', 'shorts': 'Shorts'
+}
+
+HINGLISH_NORM_MAP = {
+    'me': 'main', 'mai': 'main', 'he': 'hai', 'h': 'hai', 'nhi': 'nahi',
+    'rha': 'raha', 'rhi': 'rahi', 'rhe': 'rahe', 'acha': 'achha', 'achi': 'achhi',
+    'kese': 'kaise', 'samj': 'samajh', 'bhut': 'bahut', 'hm': 'hum', 'krenge': 'karenge',
+    'kr': 'kar', 'skte': 'sakte', 'skta': 'sakta', 'hu': 'hoon', 'kafi': 'kaafi',
+    'ap': 'aap', 'aya': 'aaya', 'apne': 'aapne', 'krna': 'karna', 'krne': 'karne'
+}
+
+def normalize_hinglish_word(word: str) -> str:
+    if not word:
+        return word
+    m = re.match(r'^([^a-zA-Z0-9\u0900-\u097F]*)(.*?)([^a-zA-Z0-9\u0900-\u097F]*)$', word)
+    if not m:
+        return word
+    pre, core, suf = m.group(1), m.group(2), m.group(3)
+    low = core.lower()
+    if low in TECH_VOCAB_CANONICAL:
+        return pre + TECH_VOCAB_CANONICAL[low] + suf
+    if low in HINGLISH_NORM_MAP:
+        rep = HINGLISH_NORM_MAP[low]
+        if core and core[0].isupper():
+            rep = rep.capitalize()
+        return pre + rep + suf
+    return word
+
+def normalize_hinglish_sentence(text: str) -> str:
+    if not text:
+        return text
+    out = ' '.join(normalize_hinglish_word(w) for w in text.split())
+    for k, v in TECH_VOCAB_CANONICAL.items():
+        if ' ' in k:
+            out = re.sub(r'\b' + re.escape(k) + r'\b', v, out, flags=re.IGNORECASE)
+    return out
 
 URDU_MAP = {
     'ا': 'a', 'آ': 'aa', 'ب': 'b', 'پ': 'p', 'ت': 't', 'ٹ': 't', 'ث': 's',
@@ -235,8 +292,8 @@ def main():
     task = args.task
     hinglish_mode = args.hinglish
 
-    if req_lang == "hinglish":
-        whisper_lang = "hi"
+    if req_lang in ("hinglish", "roman_hindi", "bilingual"):
+        whisper_lang = None if req_lang == "hinglish" else "hi"
         hinglish_mode = True
         task = "transcribe"
     elif req_lang == "en_translate":
@@ -266,7 +323,11 @@ def main():
 
     initial_prompt = None
     if hinglish_mode or whisper_lang == "hi":
-        initial_prompt = "Hinglish and English creator video. Clear spoken sentences about AI, coding, software, business, productivity."
+        initial_prompt = (
+            "Toh guys, aaj main aapko ek bahut interesting AI tool dikhane wala hoon. "
+            "Isme LangGraph, OpenAI, Claude, Gemini, ChatGPT, Python, JavaScript, TypeScript, "
+            "React, Next.js, API, MCP, RAG, Docker, GitHub, VS Code, FastAPI aur automation workflows use hote hain."
+        )
 
     if use_faster:
         print(f"Loading faster-whisper CTranslate2 model '{args.model}' (compute_type=int8)...")
@@ -295,8 +356,8 @@ def main():
         detected_lang = info.language or (whisper_lang or "en")
         duration = round(info.duration, 3)
 
-        # If detected language is Hindi and task was transcribe, check if hinglish was requested or auto-preferred
-        auto_hinglish = hinglish_mode or (req_lang == "auto" and detected_lang == "hi")
+        # If detected language is Hindi/Urdu and task was transcribe, check if hinglish was requested or auto-preferred
+        auto_hinglish = hinglish_mode or (req_lang == "auto" and detected_lang in ("hi", "ur"))
 
         text_parts = []
         for s_idx, seg in enumerate(segments_gen):
@@ -304,8 +365,8 @@ def main():
             if hasattr(seg, "words") and seg.words:
                 for w in seg.words:
                     word_str = w.word.strip()
-                    if auto_hinglish and has_devanagari(word_str):
-                        word_str = devanagari_to_hinglish(word_str)
+                    if auto_hinglish:
+                        word_str = normalize_hinglish_word(to_roman_hinglish(word_str))
                     words_out.append({
                         "word": word_str,
                         "start": round(w.start, 3),
@@ -316,9 +377,7 @@ def main():
                 raw_words = seg.text.strip().split()
                 w_dur = (seg.end - seg.start) / max(1, len(raw_words))
                 for wIdx, rw in enumerate(raw_words):
-                    word_str = rw
-                    if auto_hinglish and has_devanagari(word_str):
-                        word_str = devanagari_to_hinglish(word_str)
+                    word_str = normalize_hinglish_word(to_roman_hinglish(rw)) if auto_hinglish else rw
                     words_out.append({
                         "word": word_str,
                         "start": round(seg.start + wIdx * w_dur, 3),
@@ -327,8 +386,8 @@ def main():
                     })
 
             clean_seg_text = seg.text.strip()
-            if auto_hinglish and has_devanagari(clean_seg_text):
-                clean_seg_text = devanagari_to_hinglish(clean_seg_text)
+            if auto_hinglish:
+                clean_seg_text = normalize_hinglish_sentence(to_roman_hinglish(clean_seg_text))
 
             text_parts.append(clean_seg_text)
             segments_out.append({

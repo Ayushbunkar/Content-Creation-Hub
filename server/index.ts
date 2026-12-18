@@ -9,6 +9,7 @@ import { initDatabase, runQuery, getQuery, allQuery } from './db';
 import { VideoProject, SceneData } from './types';
 import { PipelineManager } from './pipeline';
 import { CaptionStudioService } from './captionStudio';
+import { loadCustomDictionary, saveCustomDictionary, transformTranscriptLanguage, CaptionLanguageMode, FillerCleanupMode } from './hinglishIntelligence';
 import { MediaSourceManager, QualityChecker } from './mediaSource';
 import { ViralClipperService } from './viralClipper';
 import { DocumentaryResearchService } from './documentaryResearch';
@@ -1123,9 +1124,49 @@ app.post('/api/caption-studio/upload', async (req, res) => {
 // 2. Trigger transcription
 app.post(['/api/caption-studio/projects/:id/transcribe', '/api/caption-studio/:id/transcribe'], async (req, res) => {
   try {
-    const { language = 'auto', model = 'base' } = req.body;
+    const { language = 'hinglish', model = 'base' } = req.body;
     CaptionStudioService.transcribeMedia(String(req.params.id), language, model).catch(console.error);
     res.json({ message: 'Transcription initiated' });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// 2b. Instant non-destructive language mode switch, Hinglish normalization & filler cleanup (0ms, no re-transcription)
+app.post('/api/caption-studio/projects/:id/transform-language', async (req, res) => {
+  try {
+    const { languageMode = 'hinglish', fillerMode = 'preserve', bilingualLayout = 'together' } = req.body;
+    const project = await getQuery<any>('SELECT * FROM caption_projects WHERE id = ?', [req.params.id]);
+    if (!project) return res.status(404).json({ error: 'Project not found' });
+    const transcript = project.transcript_json ? JSON.parse(project.transcript_json) : null;
+    if (!transcript) return res.status(400).json({ error: 'No transcript found yet' });
+
+    const transformed = transformTranscriptLanguage(transcript, languageMode as CaptionLanguageMode, {
+      fillerMode: fillerMode as FillerCleanupMode,
+      bilingualLayout
+    });
+    await runQuery('UPDATE caption_projects SET transcript_json = ?, language = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [
+      JSON.stringify(transformed),
+      languageMode,
+      req.params.id
+    ]);
+    res.json({ success: true, transcript_json: transformed, language: languageMode });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// 2c. Custom Hinglish & Technical Vocabulary Dictionary
+app.get('/api/caption-studio/dictionary', (_req, res) => {
+  res.json({ success: true, entries: loadCustomDictionary() });
+});
+
+app.post('/api/caption-studio/dictionary', (req, res) => {
+  try {
+    const { entries } = req.body;
+    if (!Array.isArray(entries)) return res.status(400).json({ error: 'entries array required' });
+    const saved = saveCustomDictionary(entries);
+    res.json({ success: true, entries: saved });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }

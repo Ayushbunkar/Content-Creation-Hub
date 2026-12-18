@@ -2,6 +2,7 @@ import { spawn } from 'child_process';
 import path from 'path';
 import fs from 'fs';
 import { runQuery, getQuery, allQuery } from './db';
+import { transformTranscriptLanguage, CaptionLanguageMode } from './hinglishIntelligence';
 
 function cleanCaptionText(text: string): string {
   if (!text) return '';
@@ -251,7 +252,14 @@ export class CaptionStudioService {
         if (code === 0 && fs.existsSync(jsonOutputPath)) {
           try {
             const transcriptRaw = fs.readFileSync(jsonOutputPath, 'utf-8');
-            const transcriptData = JSON.parse(transcriptRaw);
+            let transcriptData = JSON.parse(transcriptRaw);
+            // Preserve original_segments & apply Hinglish normalization + custom dictionary
+            if (!transcriptData.original_segments && Array.isArray(transcriptData.segments)) {
+              transcriptData.original_segments = JSON.parse(JSON.stringify(transcriptData.segments));
+            }
+            if (['hinglish', 'roman_hindi', 'bilingual', 'hi', 'en_translate'].includes(language)) {
+              transcriptData = transformTranscriptLanguage(transcriptData, language as CaptionLanguageMode);
+            }
 
             await runQuery(
               `UPDATE caption_projects SET 
