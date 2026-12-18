@@ -43,11 +43,46 @@
     .animate-pulse-glow {
       animation: pulseGlow 1.2s infinite ease-in-out;
     }
+    @keyframes capRoll {
+      0% { transform: translateY(10px) scale(0.92); opacity: 0.2; }
+      65% { transform: translateY(-2px) scale(1.06); opacity: 1; }
+      100% { transform: translateY(0) scale(1); opacity: 1; }
+    }
+    .anim-cap-roll { display: inline-block; animation: capRoll 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+    @keyframes capBounce {
+      0% { transform: translateY(8px) scale(0.8); }
+      55% { transform: translateY(-6px) scale(1.16); }
+      100% { transform: translateY(0) scale(1.05); }
+    }
+    .anim-cap-bounce { display: inline-block; animation: capBounce 0.28s cubic-bezier(0.34, 1.56, 0.64, 1) forwards; }
+    @keyframes capSlideUp {
+      0% { transform: translateY(14px); opacity: 0; }
+      100% { transform: translateY(0); opacity: 1; }
+    }
+    .anim-cap-slide { animation: capSlideUp 0.22s ease-out forwards; }
+    @keyframes capBlurIn {
+      0% { filter: blur(6px); opacity: 0.2; transform: scale(0.96); }
+      100% { filter: blur(0px); opacity: 1; transform: scale(1); }
+    }
+    .anim-cap-blur { animation: capBlurIn 0.28s ease-out forwards; }
+    @keyframes capWave {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-4px); }
+    }
+    .anim-cap-wave { display: inline-block; animation: capWave 0.6s ease-in-out infinite; }
+    @keyframes capShake {
+      0%, 100% { transform: translateX(0); }
+      25% { transform: translateX(-2px) rotate(-1deg); }
+      75% { transform: translateX(2px) rotate(1deg); }
+    }
+    .anim-cap-shake { display: inline-block; animation: capShake 0.18s ease-in-out; }
   </style>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen overflow-hidden">
   <div id="root"></div>
 
+  <!-- 300+ Caption Templates Library -->
+  <script src="/captionTemplates.js"></script>
   <!-- AI Reel Editing Studio Modular Component -->
   <script type="text/babel" src="/reelStudio.js"></script>
   <!-- AI Clip Studio — Stream to Viral Clips Modular Component -->
@@ -82,46 +117,8 @@
       { id: 'static_professional_frame',name: 'Static Locked Frame',       emoji: '🔒', desc: 'Zero motion, locked tripod broadcast framing.' }
     ];
 
-    const CAPTION_TEMPLATES = [
-      { id: 'minimal-montserrat', name: 'Minimal Montserrat', styleNum: '01', emoji: '✨', desc: 'Montserrat Medium, clean white with yellow highlights, timeless documentary look.', font: 'Montserrat', preview: { bg: '#101018', text: '#FFFFFF', accent: '#FFD700', style: 'font-medium text-xl' } },
-      { id: 'yellow-karaoke',     name: 'Yellow Karaoke',     styleNum: '02', emoji: '🎤', desc: 'Word-by-word active word turns yellow, inactive remains crisp white.', font: 'Montserrat', preview: { bg: '#0c0c0c', text: '#FFD700', accent: '#FFFFFF', style: 'font-bold text-xl' } },
-      { id: 'mrbeast-bold',       name: 'MrBeast Inspired',   styleNum: '03', emoji: '⚡', desc: 'Bold thick typography, large animated keywords, high contrast punchy highlights.', font: 'Montserrat', preview: { bg: '#111827', text: '#FFFFFF', accent: '#FFDE00', style: 'font-black text-2xl uppercase' } },
-      { id: 'hormozi-bold',       name: 'Hormozi Bold',       styleNum: '04', emoji: '🔥', desc: 'Heavy bold typography, white words with vivid yellow keywords, tight tracking.', font: 'Montserrat', preview: { bg: '#0f172a', text: '#FFFFFF', accent: '#FFE600', style: 'font-black tracking-tight text-2xl uppercase' } },
-      { id: 'podcast-pro',        name: 'Podcast Pro',        styleNum: '05', emoji: '🎙️', desc: 'Clean modern typography, medium weight, white captions with subtle yellow highlights.', font: 'Poppins', preview: { bg: '#18181b', text: '#FFFFFF', accent: '#FFD700', style: 'font-semibold text-xl' } },
-      { id: 'netflix-doc',        name: 'Netflix Documentary',styleNum: '06', emoji: '🎬', desc: 'Elegant typography, white text, subtle letter spacing and dark lower bar.', font: 'Inter', preview: { bg: 'rgba(0,0,0,0.85)', text: '#F0F0F0', accent: '#E50914', style: 'font-medium tracking-wide text-lg' } },
-      { id: 'viral-word-pop',     name: 'Viral Word Pop',     styleNum: '07', emoji: '💥', desc: 'Active word enters with scale pop animation, yellow and white contrast.', font: 'Inter', preview: { bg: '#1e1b4b', text: '#FFFFFF', accent: '#FFD700', style: 'font-black text-2xl' } },
-      { id: 'typewriter',         name: 'Typewriter',         styleNum: '08', emoji: '⌨️', desc: 'Monospaced progressive typing effect with glowing terminal green or white text.', font: 'Courier New', preview: { bg: '#022c22', text: '#00FF66', accent: '#FFFFFF', style: 'font-mono font-bold text-lg' } },
-      { id: 'modern-kinetic',     name: 'Modern Kinetic',     styleNum: '09', emoji: '🚀', desc: 'Dynamic typography, rapid word entries, variable text emphasis.', font: 'Montserrat', preview: { bg: '#1e293b', text: '#FFFFFF', accent: '#FF3B30', style: 'font-extrabold text-2xl' } },
-      { id: 'clean-subtitle',     name: 'Clean Subtitle',     styleNum: '10', emoji: '🤍', desc: 'Simple white text, subtle shadow, zero distractions, maximum readability.', font: 'Inter', preview: { bg: 'transparent', text: '#FFFFFF', accent: '#CCCCCC', style: 'font-semibold text-xl' } },
-      { id: 'yellow-box-highlight', name: 'Yellow Box Highlight', styleNum: '11', emoji: '🟨', desc: 'Active word framed inside a bright yellow background box with black text.', font: 'Montserrat', preview: { bg: '#FFD700', text: '#000000', accent: '#FFFFFF', style: 'font-black text-xl' } },
-      { id: 'premium-editorial',  name: 'Premium Editorial',  styleNum: '12', emoji: '📰', desc: 'Playfair Display serif styling with warm cream tones and classic gold accents.', font: 'Playfair Display', preview: { bg: '#1c1917', text: '#F5E6C8', accent: '#D4AF37', style: 'font-serif text-xl' } },
-      { id: 'gaming-captions',    name: 'Gaming Captions',    styleNum: '13', emoji: '🎮', desc: 'Heavy bold font, thick text outlines, high-contrast electric neon highlights.', font: 'Oswald', preview: { bg: '#030712', text: '#00F5FF', accent: '#FF0077', style: 'font-black uppercase tracking-wider text-2xl' } },
-      { id: 'neon-captions',      name: 'Neon Captions',      styleNum: '14', emoji: '✨', desc: 'Modern glowing text with controlled cyan and magenta neon glow aura.', font: 'Inter', preview: { bg: '#050510', text: '#00F5FF', accent: '#FF00AA', style: 'font-black text-2xl', glow: '#00F5FF' } },
-      { id: 'cinematic-two-line', name: 'Cinematic Two-Line', styleNum: '15', emoji: '🎞️', desc: 'Strict two-line wrap with safe margins and golden keyword highlights.', font: 'Inter', preview: { bg: 'rgba(0,0,0,0.6)', text: '#FFFFFF', accent: '#FFD700', style: 'font-semibold text-lg' } },
-      { id: 'minimal-light',      name: 'Minimal Light',      styleNum: '16', emoji: '💡', desc: 'Montserrat Light (300 weight), thin clean modern look with delicate yellow accents.', font: 'Montserrat', preview: { bg: 'transparent', text: '#FFFFFF', accent: '#FFD700', style: 'font-light tracking-wide text-xl' } },
-      { id: 'dynamic-bounce',     name: 'Dynamic Bounce',     styleNum: '17', emoji: '🎾', desc: 'Word-by-word entrance with subtle elastic bounce and active emphasis.', font: 'Montserrat', preview: { bg: '#111827', text: '#FFFFFF', accent: '#FFD700', style: 'font-extrabold text-2xl' } },
-      { id: 'news-broadcast',     name: 'News Broadcast',     styleNum: '18', emoji: '📺', desc: 'Lower-third broadcast banner layout with red topic pill and ticker typography.', font: 'Inter', preview: { bg: '#001B6B', text: '#FFFFFF', accent: '#FF0000', style: 'font-bold text-lg' } },
-      { id: 'documentary-highlight', name: 'Documentary Highlight', styleNum: '19', emoji: '📽️', desc: 'Clean white text with warm yellow keyword accents and smooth transitions.', font: 'Playfair Display', preview: { bg: 'transparent', text: '#FFFFFF', accent: '#FFD700', style: 'font-serif text-xl' } },
-      { id: 'gradient-accent',    name: 'Gradient Accent',    styleNum: '20', emoji: '🌈', desc: 'White typography with modern cyan-to-purple gradient keyword accents.', font: 'Poppins', preview: { bg: '#0f172a', text: '#FFFFFF', accent: '#38BDF8', style: 'font-bold text-xl' } },
-      { id: 'centered-impact',    name: 'Centered Impact',    styleNum: '21', emoji: '🎯', desc: 'Large centered punchy captions, powerful phrase-based appearance.', font: 'Montserrat', preview: { bg: 'rgba(0,0,0,0.7)', text: '#FFFFFF', accent: '#FFDE00', style: 'font-black uppercase text-2xl' } },
-      { id: 'split-captions',     name: 'Split Captions',     styleNum: '22', emoji: '✂️', desc: 'Dynamic two-line composition with active line highlighted in yellow.', font: 'Inter', preview: { bg: 'transparent', text: '#FFFFFF', accent: '#FFD700', style: 'font-bold text-xl' } },
-      { id: 'social-minimal',     name: 'Social Media Minimal',styleNum: '23', emoji: '📱', desc: 'Medium typography, readable white text, subtle shadow, Reels/Shorts optimized.', font: 'Inter', preview: { bg: 'transparent', text: '#FFFFFF', accent: '#FFD700', style: 'font-medium text-xl' } },
-      { id: 'editorial-bold',     name: 'Editorial Bold',     styleNum: '24', emoji: '🖋️', desc: 'Strong modern typography, carefully spaced words with yellow keyword highlights.', font: 'Montserrat', preview: { bg: '#18181b', text: '#FFFFFF', accent: '#FFD700', style: 'font-black text-2xl' } },
-      { id: 'custom-pro',         name: 'Custom Professional',styleNum: '25', emoji: '⚙️', desc: 'Fully user-defined typography, colors, positioning, animation, and weights.', font: 'Inter', preview: { bg: '#1e1b4b', text: '#FFFFFF', accent: '#818CF8', style: 'font-bold text-xl' } },
-      // Legacy compatibility aliases
-      { id: 'word-pop',           name: 'Word Pop (Classic)', styleNum: '07', emoji: '💥', desc: 'Legacy word pop preset.', font: 'Inter', preview: { bg: '#1a1a2e', text: '#FFFFFF', accent: '#FFD700', style: 'font-black text-2xl' } },
-      { id: 'karaoke-highlight',  name: 'Karaoke (Classic)',  styleNum: '02', emoji: '🎤', desc: 'Legacy karaoke highlight.', font: 'Montserrat', preview: { bg: '#0d0d0d', text: '#FFD700', accent: '#FF6B35', style: 'font-bold text-2xl' } },
-      { id: 'bold-keyword',       name: 'Bold Keyword (Classic)', styleNum: '04', emoji: '🔥', desc: 'Legacy bold keyword.', font: 'Montserrat', preview: { bg: '#12121f', text: '#FFFFFF', accent: '#FF3B30', style: 'font-black text-2xl' } },
-      { id: 'neon-glow',          name: 'Neon Glow (Classic)', styleNum: '14', emoji: '✨', desc: 'Legacy neon glow.', font: 'Inter', preview: { bg: '#050510', text: '#00F5FF', accent: '#FF00AA', style: 'font-black text-2xl', glow: '#00F5FF' } },
-      { id: 'cinematic-subtitle', name: 'Netflix (Classic)',  styleNum: '06', emoji: '🎬', desc: 'Legacy Netflix subtitle.', font: 'Inter', preview: { bg: 'rgba(0,0,0,0.85)', text: '#FFFFFF', accent: '#E50914', style: 'font-semibold text-xl' } },
-      { id: 'magazine-paper',     name: 'Magazine Cut',       styleNum: '12', emoji: '📰', desc: 'Legacy magazine cutout.', font: 'Georgia', preview: { bg: '#F5F0E8', text: '#1a1a1a', accent: '#CC0000', style: 'font-serif font-bold text-xl' } },
-      { id: 'fire-word',          name: 'Fire Words',         styleNum: '07', emoji: '🔴', desc: 'Legacy fire words.', font: 'Montserrat', preview: { bg: '#0a0a0a', text: '#FF6B00', accent: '#FF0000', style: 'font-black text-2xl' } },
-      { id: 'outline-caption',    name: 'Outline Caption',    styleNum: '13', emoji: '⬜', desc: 'Heavy dark stroke outline.', font: 'Oswald', preview: { bg: 'transparent', text: '#FFFFFF', accent: '#000000', style: 'font-black text-2xl stroke' } },
-      { id: 'boxed-caption',      name: 'Boxed Caption',      styleNum: '11', emoji: '⬛', desc: 'Semi-transparent box.', font: 'Inter', preview: { bg: 'rgba(0,0,0,0.7)', text: '#FFFFFF', accent: '#FFD700', style: 'font-bold text-xl' } },
-      { id: 'news-lower-third',   name: 'Breaking News',      styleNum: '18', emoji: '📺', desc: 'Broadcast lower third.', font: 'Inter', preview: { bg: '#001B6B', text: '#FFFFFF', accent: '#FF0000', style: 'font-bold text-lg' } },
-      { id: 'hinglish-caption',   name: 'Hindi / Hinglish',   styleNum: '01', emoji: '🇮🇳', desc: 'Devanagari Unicode.', font: 'Noto Sans Devanagari', preview: { bg: '#FF9933', text: '#FFFFFF', accent: '#138808', style: 'font-bold text-xl' } },
-      { id: 'chapter-caption',    name: 'Chapter Title',      styleNum: '21', emoji: '📖', desc: 'Section heading.', font: 'Montserrat', preview: { bg: 'transparent', text: '#FFFFFF', accent: '#FFD700', style: 'font-black text-2xl' } }
-    ];
+    const CAPTION_TEMPLATE_CATEGORIES = window.CAPTION_TEMPLATE_CATEGORIES || ['All'];
+    const CAPTION_TEMPLATES = window.CAPTION_TEMPLATES || [];
 
     // ==========================================
     // ==========================================
@@ -2135,7 +2132,14 @@
       const [isTranscribing, setIsTranscribing] = useState(false);
       const [transcribeProgress, setTranscribeProgress] = useState(0);
       const [transcribeModel, setTranscribeModel] = useState('base');
-      const [transcribeLang, setTranscribeLang] = useState('auto');
+      const [transcribeLang, setTranscribeLang] = useState('hinglish');
+      const [capTemplateSearch, setCapTemplateSearch] = useState('');
+      const [capTemplateCategory, setCapTemplateCategory] = useState('All');
+      const [capPreviewSample, setCapPreviewSample] = useState('MAKE IT LOOK');
+      const [editingWordKey, setEditingWordKey] = useState(null);
+      const [editingWordVal, setEditingWordVal] = useState('');
+      const [rawSrtText, setRawSrtText] = useState('');
+      const [rawSrtStatus, setRawSrtStatus] = useState('');
 
       // Video Player & Preview State
       const videoRef = useRef(null);
@@ -2168,7 +2172,12 @@
         verticalOffset: 80,
         letterSpacing: 0,
         lineHeight: 1.25,
-        animationSpeed: 1.0
+        animationSpeed: 1.0,
+        uppercase: false,
+        italic: false,
+        fxGlow: 0,
+        motionPreset: 'auto',
+        assBase: ''
       });
 
       // Video Settings (Trim & Audio)
@@ -5001,12 +5010,127 @@
       // Find and Replace in Transcript
       const handleFindReplace = () => {
         if (!searchTerm || !activeCapProject?.transcript_json?.segments) return;
-        const newSegments = activeCapProject.transcript_json.segments.map(seg => ({
-          ...seg,
-          text: seg.text.replaceAll(searchTerm, replaceTerm)
-        }));
+        const newSegments = activeCapProject.transcript_json.segments.map(seg => {
+          const updatedText = seg.text.replaceAll(searchTerm, replaceTerm);
+          const rawWords = updatedText.trim().split(/\s+/).filter(Boolean);
+          const duration = Math.max(0.2, (seg.end || 0) - (seg.start || 0));
+          const step = duration / Math.max(1, rawWords.length);
+          const newWords = rawWords.map((w, wI) => ({
+            word: w,
+            start: +(seg.start + wI * step).toFixed(2),
+            end: +(seg.start + (wI + 1) * step).toFixed(2),
+            score: 0.99
+          }));
+          return { ...seg, text: updatedText, words: newWords };
+        });
         pushUndo(newSegments);
         alert(`Replaced all occurrences of "${searchTerm}" with "${replaceTerm}".`);
+      };
+
+      // SRT Helpers: Convert segments <-> standard .SRT format & allow full text/timing editing
+      const fmtSrtTime = (sec) => {
+        const s = Math.max(0, Number(sec) || 0);
+        const hrs = Math.floor(s / 3600);
+        const mins = Math.floor((s % 3600) / 60);
+        const secs = Math.floor(s % 60);
+        const ms = Math.round((s - Math.floor(s)) * 1000);
+        return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')},${String(ms % 1000).padStart(3, '0')}`;
+      };
+
+      const segmentsToSrt = (segs) => {
+        if (!segs || segs.length === 0) return '';
+        return segs.map((seg, i) => `${i + 1}\n${fmtSrtTime(seg.start)} --> ${fmtSrtTime(seg.end)}\n${(seg.text || '').trim()}`).join('\n\n');
+      };
+
+      const parseSrtTimeToSec = (str) => {
+        const m = String(str || '').trim().replace(',', '.').match(/(?:(\d+):)?(\d{1,2}):(\d{1,2})(?:\.(\d{1,3}))?/);
+        if (!m) return 0;
+        const h = parseInt(m[1] || '0', 10);
+        const mn = parseInt(m[2] || '0', 10);
+        const sc = parseInt(m[3] || '0', 10);
+        const ms = parseInt((m[4] || '0').padEnd(3, '0').slice(0, 3), 10);
+        return +(h * 3600 + mn * 60 + sc + ms / 1000).toFixed(2);
+      };
+
+      const parseSrtToSegments = (srtStr) => {
+        const blocks = String(srtStr || '').replace(/\r\n/g, '\n').trim().split(/\n\s*\n/);
+        const parsed = [];
+        blocks.forEach((blk, idx) => {
+          const lines = blk.split('\n').map(l => l.trim()).filter(Boolean);
+          if (lines.length === 0) return;
+          const timeIdx = lines.findIndex(l => l.includes('-->'));
+          if (timeIdx === -1) return;
+          const [startStr, endStr] = lines[timeIdx].split('-->').map(s => s.trim());
+          const start = parseSrtTimeToSec(startStr);
+          const end = Math.max(start + 0.2, parseSrtTimeToSec(endStr));
+          const text = lines.slice(timeIdx + 1).join(' ').trim();
+          if (!text) return;
+          const rawWords = text.split(/\s+/).filter(Boolean);
+          const step = Math.max(0.15, end - start) / Math.max(1, rawWords.length);
+          const words = rawWords.map((w, wI) => ({
+            word: w,
+            start: +(start + wI * step).toFixed(2),
+            end: +(start + (wI + 1) * step).toFixed(2),
+            score: 0.99
+          }));
+          parsed.push({ id: idx + 1, start, end, text, words });
+        });
+        return parsed;
+      };
+
+      const handleImportSrtFile = (file) => {
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          const content = String(ev.target?.result || '');
+          const parsed = parseSrtToSegments(content);
+          if (parsed.length > 0) {
+            pushUndo(parsed);
+            setRawSrtText(content);
+            setRawSrtStatus(`✅ Imported ${parsed.length} SRT segments from ${file.name}`);
+          } else {
+            setRawSrtStatus('⚠️ Could not find valid SRT timestamps in that file.');
+          }
+        };
+        reader.readAsText(file);
+      };
+
+      const commitInlineWordEdit = (segIdx, wordIdx) => {
+        const newWord = (editingWordVal || '').trim();
+        setEditingWordKey(null);
+        if (!activeCapProject?.transcript_json?.segments) return;
+        const updated = activeCapProject.transcript_json.segments.map((seg, sI) => {
+          if (sI !== segIdx) return seg;
+          const oldWords = Array.isArray(seg.words) ? [...seg.words] : [];
+          if (!newWord) {
+            oldWords.splice(wordIdx, 1);
+          } else if (oldWords[wordIdx]) {
+            oldWords[wordIdx] = { ...oldWords[wordIdx], word: newWord };
+          }
+          return { ...seg, words: oldWords, text: oldWords.map(w => w.word).join(' ') };
+        });
+        pushUndo(updated);
+      };
+
+      const applyCaptionTemplate = (tmpl, overrideAccent) => {
+        if (!tmpl) return;
+        const p = tmpl.preview || {};
+        const updatedStyle = {
+          ...customStyle,
+          fontFamily: tmpl.font || customStyle.fontFamily,
+          color: p.text || '#FFFFFF',
+          highlightColor: overrideAccent || p.accent || '#FFD700',
+          bgColor: p.boxBg || '#000000',
+          uppercase: !!p.uppercase,
+          italic: !!p.italic,
+          fontWeight: p.weight || '800',
+          outlineWidth: p.stroke ? 3 : 2,
+          fxGlow: p.glow ? 8 : 0,
+          motionPreset: tmpl.anim || 'auto',
+          assBase: tmpl.assBase || ''
+        };
+        setCustomStyle(updatedStyle);
+        saveProjectChanges(null, tmpl.id, updatedStyle);
       };
 
       // Video Controls
@@ -5376,7 +5500,78 @@
           );
         }
 
-        return <div style={baseStyle}>{activeSeg.text}</div>;
+        // Universal renderer for ALL 300 templates (Quill, Static, Glow, Roll, Podcast, Real Estate, Word Box, Hinglish, etc.)
+        const matchedTmpl = CAPTION_TEMPLATES.find(t => t.id === template);
+        const tp = matchedTmpl?.preview || {};
+        const effectiveAnim = (s.motionPreset && s.motionPreset !== 'auto') ? s.motionPreset : (matchedTmpl?.anim || 'pop');
+        const effectiveUpper = s.uppercase || tp.uppercase;
+        const effectiveItalic = s.italic || tp.italic;
+        const glowStyle = (s.fxGlow > 0 || tp.glow) ? (tp.glow || `0 0 ${s.fxGlow * 2}px ${s.highlightColor}`) : '';
+        const textShadowStyle = glowStyle ? `${glowStyle}, 0 2px 10px rgba(0,0,0,0.9)` : '0 2px 10px rgba(0,0,0,0.92)';
+        const animClass =
+          effectiveAnim === 'pop' ? 'animate-word-pop' :
+          effectiveAnim === 'roll' ? 'anim-cap-roll' :
+          effectiveAnim === 'bounce' ? 'anim-cap-bounce' :
+          effectiveAnim === 'slide-up' ? 'anim-cap-slide' :
+          effectiveAnim === 'blur-in' ? 'anim-cap-blur' :
+          effectiveAnim === 'glow' ? 'animate-pulse-glow' :
+          effectiveAnim === 'wave' ? 'anim-cap-wave' :
+          effectiveAnim === 'shake' ? 'anim-cap-shake' : '';
+
+        const segWords = (activeSeg.words && activeSeg.words.length > 0)
+          ? activeSeg.words
+          : activeSeg.text.split(/\s+/).filter(Boolean).map((w, i, arr) => {
+              const dur = Math.max(0.2, (activeSeg.end || 0) - (activeSeg.start || 0));
+              const step = dur / Math.max(1, arr.length);
+              return { word: w, start: activeSeg.start + i * step, end: activeSeg.start + (i + 1) * step };
+            });
+
+        if (effectiveAnim === 'typewriter') {
+          const segDur = Math.max(0.3, activeSeg.end - activeSeg.start);
+          const ratio = Math.min(1, Math.max(0, videoCurrentTime - activeSeg.start) / segDur);
+          const txt = effectiveUpper ? activeSeg.text.toUpperCase() : activeSeg.text;
+          return (
+            <div style={{ ...baseStyle, textShadow: textShadowStyle, fontStyle: effectiveItalic ? 'italic' : 'normal' }} class="inline-block px-4 py-1.5 rounded bg-black/75 border border-white/10">
+              {txt.slice(0, Math.floor(txt.length * ratio))}<span class="animate-pulse">_</span>
+            </div>
+          );
+        }
+
+        const isWordBox = effectiveAnim === 'word-box' || (tp.boxBg && matchedTmpl?.category === 'Word Box');
+        return (
+          <div
+            style={{
+              ...baseStyle,
+              textShadow: isWordBox ? 'none' : textShadowStyle,
+              fontStyle: effectiveItalic ? 'italic' : 'normal',
+              textTransform: effectiveUpper ? 'uppercase' : 'none',
+              backgroundColor: (!isWordBox && tp.boxBg) ? tp.boxBg : 'transparent',
+              WebkitTextStroke: s.outlineWidth > 0 ? `${Math.min(2, s.outlineWidth * 0.5)}px ${s.outlineColor || '#000'}` : undefined
+            }}
+            class={`px-4 py-2 rounded-xl ${tp.boxBg && !isWordBox ? 'backdrop-blur-sm border border-white/10 inline-block mx-auto' : ''}`}
+          >
+            {segWords.map((w, idx) => {
+              const isWordActive = videoCurrentTime >= w.start && videoCurrentTime <= w.end;
+              const isKey = !isWordBox && (effectiveAnim === 'fade' || effectiveAnim === 'static' || effectiveAnim === 'blur-in') && (idx === segWords.length - 1 || w.word.length > 5);
+              const active = isWordActive || isKey;
+              return (
+                <span
+                  key={idx}
+                  class={`inline-block mx-1 transition-all duration-150 ${isWordActive ? animClass : ''}`}
+                  style={{
+                    color: isWordBox && isWordActive ? (tp.accent === '#000000' ? '#000000' : '#FFFFFF') : (active ? (s.highlightColor || tp.accent || '#FFD700') : (s.color || tp.text || '#FFFFFF')),
+                    backgroundColor: (isWordBox && isWordActive) ? (s.highlightColor || tp.boxBg || '#FACC15') : 'transparent',
+                    padding: (isWordBox && isWordActive) ? '2px 8px' : undefined,
+                    borderRadius: (isWordBox && isWordActive) ? '8px' : undefined,
+                    transform: isWordActive && !animClass ? 'scale(1.08)' : undefined
+                  }}
+                >
+                  {w.word}
+                </span>
+              );
+            })}
+          </div>
+        );
       };
 
       return (
@@ -11373,21 +11568,31 @@
 
                         {/* RIGHT: TABS FOR TRANSCRIPT, TEMPLATES, CUSTOMIZE, EXPORT */}
                         <div class="lg:col-span-5 flex flex-col space-y-4">
-                          {/* Sub-tab navigation */}
-                          <div class="flex items-center bg-slate-900 border border-slate-800 rounded-xl p-1 space-x-1 text-xs font-bold">
+                          {/* Sub-tab navigation (Screenshot-matched Pro Studio Toolbar) */}
+                          <div class="grid grid-cols-4 gap-1 bg-slate-900 border border-slate-800 rounded-xl p-1 text-[11px] font-bold">
                             {[
-                              { id: 'editor', label: 'Transcript' },
-                              { id: 'templates', label: '15 Templates' },
-                              { id: 'customize', label: 'Styling' },
-                              { id: 'export', label: 'Export Video' }
+                              { id: 'editor', label: '✨ Captions' },
+                              { id: 'subtitles', label: '☰ Subtitles' },
+                              { id: 'templates', label: `⊞ Templates (${CAPTION_TEMPLATES.length})` },
+                              { id: 'text', label: 'T Text' },
+                              { id: 'color', label: '🎨 Color' },
+                              { id: 'motion', label: '〰️ Motion' },
+                              { id: 'fx', label: '⚡ FX' },
+                              { id: 'export', label: '⬇ Export' }
                             ].map(tab => (
                               <button
                                 key={tab.id}
-                                onClick={() => setCapStudioTab(tab.id)}
-                                class={`flex-1 py-2 rounded-lg transition ${
+                                onClick={() => {
+                                  if (tab.id === 'subtitles') {
+                                    setRawSrtText(segmentsToSrt(segments));
+                                    setRawSrtStatus('');
+                                  }
+                                  setCapStudioTab(tab.id);
+                                }}
+                                class={`py-1.5 px-1 rounded-lg transition truncate ${
                                   capStudioTab === tab.id
                                     ? 'bg-indigo-600 text-white shadow-sm'
-                                    : 'text-slate-400 hover:text-slate-200'
+                                    : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
                                 }`}
                               >
                                 {tab.label}
@@ -11542,19 +11747,44 @@
                                         rows="2"
                                       />
 
-                                      {/* Word Pills (Click to seek) */}
+                                      {/* Word Pills (Click to seek, Double-Click to inline edit any wrong word!) */}
                                       {seg.words && seg.words.length > 0 && (
                                         <div class="flex flex-wrap gap-1 pt-1" onClick={(e) => e.stopPropagation()}>
+                                          <span class="text-[9px] text-slate-500 self-center mr-1">Double-click word to fix:</span>
                                           {seg.words.map((w, wIdx) => {
                                             const isWordActive = videoCurrentTime >= w.start && videoCurrentTime <= w.end;
+                                            const wKey = `${idx}-${wIdx}`;
+                                            if (editingWordKey === wKey) {
+                                              return (
+                                                <input
+                                                  key={wIdx}
+                                                  type="text"
+                                                  autoFocus
+                                                  value={editingWordVal}
+                                                  onChange={(e) => setEditingWordVal(e.target.value)}
+                                                  onKeyDown={(e) => {
+                                                    if (e.key === 'Enter') commitInlineWordEdit(idx, wIdx);
+                                                    if (e.key === 'Escape') setEditingWordKey(null);
+                                                  }}
+                                                  onBlur={() => commitInlineWordEdit(idx, wIdx)}
+                                                  class="w-20 px-1.5 py-0.5 rounded text-[10px] font-mono bg-indigo-950 text-white border border-amber-400 focus:outline-none"
+                                                />
+                                              );
+                                            }
                                             return (
                                               <button
                                                 key={wIdx}
                                                 onClick={() => seekTo(w.start)}
+                                                onDoubleClick={(e) => {
+                                                  e.stopPropagation();
+                                                  setEditingWordKey(wKey);
+                                                  setEditingWordVal(w.word);
+                                                }}
+                                                title="Click to seek • Double-click to edit word"
                                                 class={`px-1.5 py-0.5 rounded text-[10px] font-mono transition ${
                                                   isWordActive
                                                     ? 'bg-yellow-400 text-black font-bold'
-                                                    : 'bg-slate-900 text-slate-400 hover:bg-slate-800'
+                                                    : 'bg-slate-900 text-slate-300 hover:bg-indigo-900/60 hover:text-white border border-slate-800'
                                                 }`}
                                               >
                                                 {w.word}
@@ -11570,48 +11800,249 @@
                             </div>
                           )}
 
-                          {/* SUBTAB 2: 15 CAPTION TEMPLATES GALLERY */}
-                          {capStudioTab === 'templates' && (
-                            <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex-1 overflow-y-auto space-y-4 max-h-[640px] custom-scrollbar">
-                              <div>
-                                <h3 class="text-xs font-bold uppercase tracking-wider text-slate-300">15 Selectable Animated Templates</h3>
-                                <p class="text-[11px] text-slate-400">Click any card to immediately apply to the video player.</p>
+                          {/* SUBTAB: SUBTITLES / RAW SRT EDITOR & IMPORT/EXPORT */}
+                          {capStudioTab === 'subtitles' && (
+                            <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex-1 flex flex-col space-y-3 max-h-[640px] overflow-hidden text-xs">
+                              <div class="flex items-center justify-between flex-wrap gap-2">
+                                <div>
+                                  <h3 class="font-bold uppercase tracking-wider text-slate-200">SRT Subtitle Editor</h3>
+                                  <p class="text-[11px] text-slate-400">Koi bhi galat word ya timing yahan direct SRT me edit karein aur Apply dabayein.</p>
+                                </div>
+                                <div class="flex items-center gap-1.5">
+                                  <label class="cursor-pointer px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg font-bold border border-slate-700">
+                                    <span>📥 Import .SRT</span>
+                                    <input
+                                      type="file"
+                                      accept=".srt,.txt"
+                                      onChange={(e) => {
+                                        if (e.target.files?.[0]) handleImportSrtFile(e.target.files[0]);
+                                        e.target.value = '';
+                                      }}
+                                      class="hidden"
+                                    />
+                                  </label>
+                                  <a
+                                    href={`/api/caption-studio/projects/${activeCapProject?.id}/export-captions/srt`}
+                                    download
+                                    class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-emerald-300 rounded-lg font-bold border border-slate-700"
+                                  >
+                                    ⬇️ .SRT
+                                  </a>
+                                  <a
+                                    href={`/api/caption-studio/projects/${activeCapProject?.id}/export-captions/ass`}
+                                    download
+                                    class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-indigo-300 rounded-lg font-bold border border-slate-700"
+                                  >
+                                    ⬇️ .ASS
+                                  </a>
+                                </div>
                               </div>
 
-                              <div class="grid grid-cols-1 gap-3">
-                                {CAPTION_TEMPLATES.map((tmpl) => (
-                                  <div
-                                    key={tmpl.id}
-                                    onClick={() => {
-                                      saveProjectChanges(null, tmpl.id);
-                                    }}
-                                    class={`p-3.5 rounded-xl border transition cursor-pointer flex items-center justify-between space-x-3 ${
-                                      activeCapProject?.caption_template === tmpl.id
-                                        ? 'bg-indigo-950/60 border-indigo-500 shadow-md ring-1 ring-indigo-500'
-                                        : 'bg-slate-950 border-slate-800 hover:border-slate-700'
-                                    }`}
-                                  >
-                                    <div class="space-y-1">
-                                      <h4 class="text-xs font-bold text-slate-200">{tmpl.name}</h4>
-                                      <p class="text-[11px] text-slate-400">{tmpl.desc}</p>
-                                    </div>
-                                    <span class={`text-[10px] font-bold px-2 py-1 rounded ${
-                                      activeCapProject?.caption_template === tmpl.id ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-400'
-                                    }`}>
-                                      {activeCapProject?.caption_template === tmpl.id ? 'Active' : 'Apply'}
-                                    </span>
-                                  </div>
-                                ))}
+                              <textarea
+                                value={rawSrtText}
+                                onChange={(e) => setRawSrtText(e.target.value)}
+                                placeholder="1&#10;00:00:00,000 --> 00:00:02,500&#10;Bhai ye dekho..."
+                                class="flex-1 w-full bg-slate-950 border border-slate-800 rounded-xl p-3 font-mono text-[11px] text-slate-200 leading-relaxed resize-none focus:outline-none focus:ring-1 focus:ring-indigo-500 custom-scrollbar"
+                              />
+
+                              {rawSrtStatus && (
+                                <div class="text-[11px] text-emerald-400 font-semibold">{rawSrtStatus}</div>
+                              )}
+
+                              <div class="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const parsed = parseSrtToSegments(rawSrtText);
+                                    if (parsed.length === 0) {
+                                      setRawSrtStatus('⚠️ Valid SRT format nahi mila (check 00:00:00,000 --> 00:00:02,000).');
+                                      return;
+                                    }
+                                    pushUndo(parsed);
+                                    setRawSrtStatus(`✅ Applied ${parsed.length} edited SRT captions to live video!`);
+                                  }}
+                                  class="flex-1 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-white font-bold rounded-xl shadow transition"
+                                >
+                                  ✅ Apply SRT Changes to Video
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setRawSrtText(segmentsToSrt(segments));
+                                    setRawSrtStatus('🔄 Synced from current transcript');
+                                  }}
+                                  class="px-3 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold rounded-xl"
+                                >
+                                  🔄 Reset
+                                </button>
                               </div>
                             </div>
                           )}
 
-                          {/* SUBTAB 3: CUSTOMIZATION PANEL */}
-                          {capStudioTab === 'customize' && (
+                          {/* SUBTAB 2: 300+ CAPTION TEMPLATES GALLERY (Screenshot-matched!) */}
+                          {capStudioTab === 'templates' && (
+                            <div class="bg-slate-950 border border-slate-800 rounded-xl p-4 flex-1 flex flex-col space-y-3 max-h-[640px] overflow-hidden">
+                              {/* Header + Generate Random Button */}
+                              <div class="flex items-center justify-between gap-2">
+                                <div>
+                                  <h3 class="text-xs font-black uppercase tracking-wider text-slate-200">Caption Templates</h3>
+                                  <p class="text-[10px] text-slate-400">{CAPTION_TEMPLATES.length} animated styles • Podcast, Real Estate, Hinglish & Viral</p>
+                                </div>
+                                <div class="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => setCapPreviewSample(s => s === 'MAKE IT LOOK' ? 'YEH DEKHO BRO' : 'MAKE IT LOOK')}
+                                    class="px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-[10px] font-bold text-slate-300 hover:text-white"
+                                    title="Switch preview text between English and Hinglish"
+                                  >
+                                    {capPreviewSample === 'MAKE IT LOOK' ? '🇮🇳 Hinglish' : '🇺🇸 English'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const pool = CAPTION_TEMPLATES.filter(t => capTemplateCategory === 'All' || t.category === capTemplateCategory);
+                                      const pick = pool[Math.floor(Math.random() * pool.length)];
+                                      if (pick) applyCaptionTemplate(pick);
+                                    }}
+                                    class="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-200 text-slate-950 text-[11px] font-black shadow flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <span>🔀 Generate</span>
+                                  </button>
+                                </div>
+                              </div>
+
+                              {/* Search Bar */}
+                              <div class="relative">
+                                <input
+                                  type="text"
+                                  value={capTemplateSearch}
+                                  onChange={(e) => setCapTemplateSearch(e.target.value)}
+                                  placeholder={`Search ${CAPTION_TEMPLATES.length} templates by name, vibe or use-case...`}
+                                  class="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                />
+                              </div>
+
+                              {/* Category Pills */}
+                              <div class="flex flex-wrap gap-1.5 pb-1">
+                                {CAPTION_TEMPLATE_CATEGORIES.map(cat => (
+                                  <button
+                                    key={cat}
+                                    type="button"
+                                    onClick={() => setCapTemplateCategory(cat)}
+                                    class={`px-2.5 py-1 rounded-full text-[10px] font-bold border transition cursor-pointer ${
+                                      capTemplateCategory === cat
+                                        ? 'bg-white text-slate-950 border-white shadow-sm'
+                                        : 'bg-slate-900 text-slate-300 border-slate-800 hover:border-slate-600'
+                                    }`}
+                                  >
+                                    {cat}
+                                  </button>
+                                ))}
+                              </div>
+
+                              {/* 2-Column Visual Template Cards Grid */}
+                              {(() => {
+                                const q = (capTemplateSearch || '').trim().toLowerCase();
+                                const filtered = CAPTION_TEMPLATES.filter(t => {
+                                  const matchCat = capTemplateCategory === 'All' || t.category === capTemplateCategory || (t.tags || []).includes(capTemplateCategory.toLowerCase());
+                                  const matchQ = !q || t.name.toLowerCase().includes(q) || t.category.toLowerCase().includes(q) || (t.desc || '').toLowerCase().includes(q) || (t.tags || []).some(tg => tg.includes(q));
+                                  return matchCat && matchQ;
+                                });
+                                const sampleWords = capPreviewSample.split(' ');
+                                return (
+                                  <div class="flex-1 overflow-y-auto custom-scrollbar pr-1 space-y-2">
+                                    <div class="text-[10px] text-slate-500 font-semibold">{filtered.length} styles</div>
+                                    <div class="grid grid-cols-2 gap-2.5">
+                                      {filtered.map((tmpl) => {
+                                        const isActive = activeCapProject?.caption_template === tmpl.id;
+                                        const pv = tmpl.preview || {};
+                                        return (
+                                          <div
+                                            key={tmpl.id}
+                                            onClick={() => applyCaptionTemplate(tmpl)}
+                                            class={`rounded-xl border overflow-hidden cursor-pointer transition group ${
+                                              isActive
+                                                ? 'border-indigo-400 ring-2 ring-indigo-500/60 bg-indigo-950/30'
+                                                : 'border-slate-800 bg-slate-900/70 hover:border-slate-600'
+                                            }`}
+                                          >
+                                            {/* Dark Preview Stage */}
+                                            <div
+                                              class="h-20 flex items-center justify-center px-2 text-center select-none overflow-hidden"
+                                              style={{ background: pv.bg || '#111116' }}
+                                            >
+                                              <div
+                                                class="leading-tight transition-transform duration-200 group-hover:scale-105"
+                                                style={{
+                                                  fontFamily: tmpl.font || 'Inter',
+                                                  fontWeight: pv.weight || '700',
+                                                  fontStyle: pv.italic ? 'italic' : 'normal',
+                                                  textTransform: pv.uppercase ? 'uppercase' : 'none',
+                                                  fontSize: '13px',
+                                                  color: pv.text || '#FFFFFF',
+                                                  textShadow: pv.glow || '0 2px 6px rgba(0,0,0,0.85)',
+                                                  WebkitTextStroke: pv.stroke ? '0.6px #000' : undefined
+                                                }}
+                                              >
+                                                {sampleWords.map((w, wI) => {
+                                                  const isAccent = wI === sampleWords.length - 1;
+                                                  return (
+                                                    <span
+                                                      key={wI}
+                                                      class="inline-block mx-0.5"
+                                                      style={{
+                                                        color: isAccent ? (pv.accent || '#FBBF24') : (pv.text || '#FFFFFF'),
+                                                        backgroundColor: (isAccent && pv.boxBg && tmpl.anim === 'word-box') ? pv.boxBg : 'transparent',
+                                                        padding: (isAccent && pv.boxBg && tmpl.anim === 'word-box') ? '1px 5px' : undefined,
+                                                        borderRadius: (isAccent && pv.boxBg && tmpl.anim === 'word-box') ? '4px' : undefined
+                                                      }}
+                                                    >
+                                                      {w}
+                                                    </span>
+                                                  );
+                                                })}
+                                              </div>
+                                            </div>
+
+                                            {/* Footer: Template Name + Swatches */}
+                                            <div class="p-2 bg-slate-950/90 border-t border-slate-800/80 flex flex-col items-center gap-1.5">
+                                              <div class="flex items-center justify-between w-full gap-1">
+                                                <span class="text-[11px] font-bold text-slate-200 truncate">{tmpl.name}</span>
+                                                <span class="text-[9px] text-slate-500 shrink-0">{tmpl.category}</span>
+                                              </div>
+                                              {tmpl.swatches && tmpl.swatches.length > 0 && (
+                                                <div class="flex items-center justify-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                                                  {tmpl.swatches.map((sw, sIdx) => (
+                                                    <button
+                                                      key={sIdx}
+                                                      type="button"
+                                                      onClick={() => applyCaptionTemplate(tmpl, sw)}
+                                                      class="w-3 h-3 rounded-full border border-white/25 hover:scale-125 transition cursor-pointer"
+                                                      style={{ backgroundColor: sw }}
+                                                      title={`Apply ${tmpl.name} with ${sw}`}
+                                                    />
+                                                  ))}
+                                                </div>
+                                              )}
+                                            </div>
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+                                );
+                              })()}
+                            </div>
+                          )}
+
+                          {/* SUBTAB 3: TEXT / COLOR / MOTION / FX TABS */}
+                          {(capStudioTab === 'text' || capStudioTab === 'color' || capStudioTab === 'motion' || capStudioTab === 'fx' || capStudioTab === 'customize') && (
                             <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex-1 overflow-y-auto space-y-4 max-h-[640px] custom-scrollbar text-xs">
                               <div>
-                                <h3 class="font-bold uppercase tracking-wider text-slate-300">Caption Style Customization</h3>
-                                <p class="text-[11px] text-slate-400">Tweak typography, colors, padding, and animation properties.</p>
+                                <h3 class="font-bold uppercase tracking-wider text-slate-300">
+                                  {capStudioTab === 'text' ? 'T Text & Typography' : capStudioTab === 'color' ? '🎨 Colors & Box' : capStudioTab === 'motion' ? '〰️ Motion & Animation' : capStudioTab === 'fx' ? '⚡ FX, Glow & Outline' : 'Caption Style Customization'}
+                                </h3>
+                                <p class="text-[11px] text-slate-400">Changes apply instantly in Live Preview & Export.</p>
                               </div>
 
                               <div class="space-y-3">
@@ -11626,12 +12057,66 @@
                                     }}
                                     class="w-full bg-slate-950 border border-slate-800 rounded p-2 text-slate-200 font-medium"
                                   >
+                                    <option value="Montserrat">Montserrat (Viral Reels Bold)</option>
                                     <option value="Inter">Inter (Clean Modern Sans)</option>
-                                    <option value="Playfair Display">Playfair Display (Documentary Serif)</option>
-                                    <option value="JetBrains Mono">JetBrains Mono (Technical Monospace)</option>
+                                    <option value="Poppins">Poppins (Podcast Pro)</option>
+                                    <option value="Playfair Display">Playfair Display (Luxury / Real Estate Serif)</option>
+                                    <option value="Oswald">Oswald (Heavy Punchy Shorts)</option>
+                                    <option value="Space Grotesk">Space Grotesk (Tech & AI)</option>
                                     <option value="Noto Sans Devanagari">Noto Sans Devanagari (Hindi Unicode)</option>
-                                    <option value="Impact">Impact (Heavy Punchy YouTube)</option>
+                                    <option value="JetBrains Mono">JetBrains Mono (Code / Lab)</option>
                                     <option value="Courier New">Courier New (Typewriter)</option>
+                                  </select>
+                                </div>
+
+                                <div class="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const updated = { ...customStyle, uppercase: !customStyle.uppercase };
+                                      setCustomStyle(updated);
+                                      saveProjectChanges(null, null, updated);
+                                    }}
+                                    class={`flex-1 py-1.5 rounded-lg border font-bold ${customStyle.uppercase ? 'bg-indigo-600 border-indigo-500 text-white' : 'bg-slate-950 border-slate-800 text-slate-300'}`}
+                                  >
+                                    AA Uppercase
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const updated = { ...customStyle, italic: !customStyle.italic };
+                                      setCustomStyle(updated);
+                                      saveProjectChanges(null, null, updated);
+                                    }}
+                                    class={`flex-1 py-1.5 rounded-lg border font-bold italic ${customStyle.italic ? 'bg-indigo-600 border-indigo-500 text-white' : 'bg-slate-950 border-slate-800 text-slate-300'}`}
+                                  >
+                                    I Italic
+                                  </button>
+                                </div>
+
+                                <div>
+                                  <label class="block text-slate-400 mb-1">Motion Animation Preset</label>
+                                  <select
+                                    value={customStyle.motionPreset || 'auto'}
+                                    onChange={(e) => {
+                                      const updated = { ...customStyle, motionPreset: e.target.value };
+                                      setCustomStyle(updated);
+                                      saveProjectChanges(null, null, updated);
+                                    }}
+                                    class="w-full bg-slate-950 border border-slate-800 rounded p-2 text-slate-200 font-medium"
+                                  >
+                                    <option value="auto">Auto (Match Template)</option>
+                                    <option value="pop">💥 Word Pop</option>
+                                    <option value="roll">🎞️ Roll Up</option>
+                                    <option value="bounce">🏀 Elastic Bounce</option>
+                                    <option value="slide-up">⬆️ Smooth Slide Up</option>
+                                    <option value="blur-in">✨ Cinematic Blur-In</option>
+                                    <option value="karaoke">🎤 Karaoke Sweep</option>
+                                    <option value="word-box">🟨 Highlight Word Box</option>
+                                    <option value="glow">⚡ Neon Glow Pulse</option>
+                                    <option value="wave">🌊 Wave Float</option>
+                                    <option value="typewriter">⌨️ Typewriter Reveal</option>
+                                    <option value="static">🔒 Static Clean</option>
                                   </select>
                                 </div>
 

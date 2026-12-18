@@ -391,25 +391,47 @@ export class CaptionStudioService {
       'magazine-paper': { primary: '#1A1A1A', accent: '#CC0000' }
     };
 
-    const chosenFont = customStyle?.fontFamily || defaultFonts[template] || 'Inter';
-    const chosenColors = defaultColors[template] || { primary: '#FFFFFF', accent: '#FFD700' };
+    // Resolve any of the 300 frontend template IDs to a core ASS style signature
+    let resolvedTemplate = template;
+    if (!defaultFonts[resolvedTemplate]) {
+      if (customStyle?.assBase && defaultFonts[customStyle.assBase]) {
+        resolvedTemplate = customStyle.assBase;
+      } else if (/word-box|pill|badge|box|sticker/i.test(template)) {
+        resolvedTemplate = 'yellow-box-highlight';
+      } else if (/podcast/i.test(template)) {
+        resolvedTemplate = 'podcast-pro';
+      } else if (/quill|iman|real-estate|faceless|stoic|editorial/i.test(template)) {
+        resolvedTemplate = 'premium-editorial';
+      } else if (/glow|neon|cyber/i.test(template)) {
+        resolvedTemplate = 'neon-captions';
+      } else if (/roll|karaoke/i.test(template)) {
+        resolvedTemplate = 'yellow-karaoke';
+      } else if (/static|subtitle|clean/i.test(template)) {
+        resolvedTemplate = 'clean-subtitle';
+      } else if (/hinglish|viral|shorts|hormozi|mrbeast/i.test(template)) {
+        resolvedTemplate = 'viral-word-pop';
+      }
+    }
+
+    const chosenFont = customStyle?.fontFamily || defaultFonts[resolvedTemplate] || 'Inter';
+    const chosenColors = defaultColors[resolvedTemplate] || { primary: '#FFFFFF', accent: '#FFD700' };
 
     const s = {
       fontFamily: chosenFont,
       fontSize: Math.round(baseFontSize * scaleFactor),
       fontWeight: customStyle?.fontWeight || (
-        ['minimal-light'].includes(template) ? '400' :
-        ['bold-keyword','outline-caption','neon-glow','fire-word','word-pop','mrbeast-bold','hormozi-bold','gaming-captions','editorial-bold','centered-impact'].includes(template) ? '900' : '700'
+        ['minimal-light'].includes(resolvedTemplate) ? '400' :
+        ['bold-keyword','outline-caption','neon-glow','fire-word','word-pop','mrbeast-bold','hormozi-bold','gaming-captions','editorial-bold','centered-impact'].includes(resolvedTemplate) ? '900' : '700'
       ),
       primaryColor: customStyle?.color || chosenColors.primary,
       accentColor: customStyle?.highlightColor || chosenColors.accent,
-      outlineColor: customStyle?.outlineColor || (template === 'magazine-paper' ? '#F5F0E8' : '#000000'),
+      outlineColor: customStyle?.outlineColor || (resolvedTemplate === 'magazine-paper' ? '#F5F0E8' : '#000000'),
       outlineWidth: Math.max(1, Math.round(baseOutlineWidth * scaleFactor)),
       shadowWidth: Math.max(0, Math.round(baseShadowWidth * scaleFactor)),
       alignment: customStyle?.alignment === 'left' ? 1 : customStyle?.alignment === 'right' ? 3 : 2,
       verticalMargin: Math.round(baseVerticalMargin * scaleFactor),
       letterSpacing: customStyle?.letterSpacing !== undefined ? customStyle.letterSpacing : (
-        ['cinematic-editorial', 'netflix-doc'].includes(template) ? 3 : 0
+        ['cinematic-editorial', 'netflix-doc'].includes(resolvedTemplate) ? 3 : 0
       )
     };
 
@@ -430,11 +452,11 @@ export class CaptionStudioService {
     const isBoxedStyle = [
       'boxed-caption', 'news-lower-third', 'news-broadcast', 'cinematic-subtitle',
       'netflix-doc', 'magazine-paper', 'yellow-box-highlight'
-    ].includes(template);
+    ].includes(resolvedTemplate);
 
     const assBack = isBoxedStyle
-      ? (template === 'magazine-paper' ? '&HF0E8F5F0&' : template === 'yellow-box-highlight' ? '&H0000D7FF&' : '&HCC000000&')
-      : (['neon-glow', 'neon-captions', 'outline-caption', 'fire-word'].includes(template) ? '&H00000000&' : '&H80000000&');
+      ? (resolvedTemplate === 'magazine-paper' ? '&HF0E8F5F0&' : resolvedTemplate === 'yellow-box-highlight' ? '&H0000D7FF&' : '&HCC000000&')
+      : (['neon-glow', 'neon-captions', 'outline-caption', 'fire-word'].includes(resolvedTemplate) ? '&H00000000&' : '&H80000000&');
 
     const borderStyleNum = isBoxedStyle ? 4 : 1;
     const safeMarginX = targetWidth < targetHeight ? 110 : 60;
@@ -491,9 +513,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     }
 
     const highlightMode = customStyle?.highlightMode || (
-      ['yellow-karaoke', 'karaoke-highlight', 'word-pop', 'viral-word-pop', 'fire-word', 'dynamic-bounce'].includes(template)
+      ['yellow-karaoke', 'karaoke-highlight', 'word-pop', 'viral-word-pop', 'fire-word', 'dynamic-bounce'].includes(resolvedTemplate)
         ? 'word-by-word'
-        : ['clean-subtitle', 'netflix-doc'].includes(template)
+        : ['clean-subtitle', 'netflix-doc'].includes(resolvedTemplate)
         ? 'no-highlighting'
         : 'keyword-emphasis'
     );
@@ -511,6 +533,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
       const endStr = formatTime(seg.end);
 
       let textFormatted = cleanCaptionText(seg.text).trim();
+      if (customStyle?.uppercase) textFormatted = textFormatted.toUpperCase();
 
       // Apply Highlighting Modes
       if (highlightMode === 'no-highlighting') {
@@ -562,22 +585,25 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
       }
 
       // Template-specific signature treatments
-      if (template === 'news-lower-third' || template === 'news-broadcast') {
+      if (resolvedTemplate === 'news-lower-third' || resolvedTemplate === 'news-broadcast') {
         textFormatted = `{\\an2\\b1\\c&H0000FF&}[BREAKING] {\\c${assPrimary}\\b1}${textFormatted}`;
-      } else if (template === 'typewriter') {
+      } else if (resolvedTemplate === 'typewriter') {
         textFormatted = `{\\fnCourier New\\b1}${textFormatted}_`;
-      } else if (template === 'neon-glow' || template === 'neon-captions') {
-        textFormatted = `{\\blur7\\b1\\c${assPrimary}}${textFormatted}{\\blur0}`;
-      } else if (template === 'hinglish-caption') {
+      } else if (resolvedTemplate === 'neon-glow' || resolvedTemplate === 'neon-captions' || (customStyle?.fxGlow && customStyle.fxGlow > 0)) {
+        textFormatted = `{\\blur${Math.max(4, customStyle?.fxGlow || 7)}\\b1\\c${assPrimary}}${textFormatted}{\\blur0}`;
+      } else if (resolvedTemplate === 'hinglish-caption') {
         textFormatted = `{\\fnNoto Sans Devanagari\\fs${Math.round(s.fontSize * 1.08)}}${textFormatted}`;
-      } else if (template === 'chapter-caption') {
+      } else if (resolvedTemplate === 'chapter-caption') {
         textFormatted = `{\\fs${Math.round(s.fontSize * 1.35)}\\c${assSecondary}\\b1}CHAPTER\\N{\\fs${s.fontSize}\\c${assPrimary}\\b0}${textFormatted}`;
-      } else if (template === 'cinematic-two-line' || template === 'split-captions') {
+      } else if (resolvedTemplate === 'cinematic-two-line' || resolvedTemplate === 'split-captions') {
         textFormatted = `{\\an2\\q2}${textFormatted}`;
-      } else if (template === 'centered-impact') {
+      } else if (resolvedTemplate === 'centered-impact') {
         textFormatted = `{\\an5\\fs${Math.round(s.fontSize * 1.15)}\\b1}${textFormatted}`;
-      } else if (template === 'yellow-box-highlight') {
+      } else if (resolvedTemplate === 'yellow-box-highlight') {
         textFormatted = `{\\c&H000000&\\3c&H00D7FF&\\b1}${textFormatted}`;
+      }
+      if (customStyle?.italic) {
+        textFormatted = `{\\i1}${textFormatted}{\\i0}`;
       }
 
       // Balance long lines (> 32 characters or > 6 words) into 2 lines for 9:16 safe framing if not already split
