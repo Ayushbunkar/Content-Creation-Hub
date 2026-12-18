@@ -11912,31 +11912,35 @@
                               </div>
                             </div>
 
-                            {/* Video Viewport Container with Dynamic Aspect Framing */}
-                            <div
-                              class="relative mx-auto bg-black rounded-lg overflow-hidden border border-slate-800 flex items-center justify-center transition-all duration-300"
-                              style={{
-                                width: '100%',
-                                aspectRatio: aspectRatioPreview === '16:9' ? '16/9' : aspectRatioPreview === '9:16' ? '9/16' : aspectRatioPreview === '1:1' ? '1/1' : '4/5',
-                                maxHeight: '520px'
-                              }}
-                            >
-                              <video
-                                ref={videoRef}
-                                src={activeCapProject?.video_path ? '/' + activeCapProject.video_path : ''}
-                                class="w-full h-full object-contain"
-                                onTimeUpdate={(e) => setVideoCurrentTime(e.target.currentTime)}
-                                onLoadedMetadata={(e) => {
-                                  setVideoDuration(e.target.duration);
-                                  setVideoSettings(v => ({ ...v, trim_end: e.target.duration }));
+                            {/* Video Viewport Container with Dynamic Aspect Framing (True 9:16 frame, no sidebars) */}
+                            <div class="w-full bg-slate-950/60 rounded-xl p-2 flex items-center justify-center">
+                              <div
+                                class="relative mx-auto bg-black rounded-2xl overflow-hidden border-2 border-indigo-500/40 shadow-2xl flex items-center justify-center transition-all duration-300"
+                                style={{
+                                  width: aspectRatioPreview === '16:9' ? '100%' : 'auto',
+                                  height: aspectRatioPreview === '16:9' ? 'auto' : '500px',
+                                  maxWidth: '100%',
+                                  maxHeight: '500px',
+                                  aspectRatio: aspectRatioPreview === '16:9' ? '16/9' : aspectRatioPreview === '9:16' ? '9/16' : aspectRatioPreview === '1:1' ? '1/1' : '4/5'
                                 }}
-                                onPlay={() => setIsPlaying(true)}
-                                onPause={() => setIsPlaying(false)}
-                              />
+                              >
+                                <video
+                                  ref={videoRef}
+                                  src={activeCapProject?.video_path ? '/' + activeCapProject.video_path : ''}
+                                  class={`w-full h-full ${aspectRatioPreview === '16:9' ? 'object-contain' : 'object-cover'}`}
+                                  onTimeUpdate={(e) => setVideoCurrentTime(e.target.currentTime)}
+                                  onLoadedMetadata={(e) => {
+                                    setVideoDuration(e.target.duration);
+                                    setVideoSettings(v => ({ ...v, trim_end: e.target.duration }));
+                                  }}
+                                  onPlay={() => setIsPlaying(true)}
+                                  onPause={() => setIsPlaying(false)}
+                                />
 
-                              {/* OVERLAY RENDERER */}
-                              <div class="absolute inset-0 pointer-events-none flex flex-col justify-end p-4">
-                                {renderLiveOverlay()}
+                                {/* OVERLAY RENDERER */}
+                                <div class="absolute inset-0 pointer-events-none flex flex-col justify-end p-3">
+                                  {renderLiveOverlay()}
+                                </div>
                               </div>
                             </div>
 

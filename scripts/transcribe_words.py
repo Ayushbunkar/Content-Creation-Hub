@@ -340,11 +340,12 @@ def main():
             "word_timestamps": True,
             "beam_size": 3,
             "temperature": 0.0,
-            "repetition_penalty": 1.25,
+            "repetition_penalty": 1.2,
             "no_repeat_ngram_size": 3,
             "condition_on_previous_text": False,
-            "no_speech_threshold": 0.65,
-            "compression_ratio_threshold": 2.2,
+            "no_speech_threshold": 0.95,
+            "log_prob_threshold": -2.0,
+            "compression_ratio_threshold": 2.8,
             "vad_filter": False,
             "task": task
         }
