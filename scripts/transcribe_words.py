@@ -93,6 +93,8 @@ HINGLISH_NORM_MAP = {
 def normalize_hinglish_word(word: str) -> str:
     if not word:
         return word
+    # Collapse Whisper vowel/char stretching hallucinations (e.g. aaeeeeeee -> aae)
+    word = re.sub(r'([a-zA-Z])\1{3,}', r'\1\1', word)
     m = re.match(r'^([^a-zA-Z0-9\u0900-\u097F]*)(.*?)([^a-zA-Z0-9\u0900-\u097F]*)$', word)
     if not m:
         return word
@@ -322,11 +324,8 @@ def main():
     full_text = ""
 
     initial_prompt = None
-    if hinglish_mode or whisper_lang == "hi":
-        initial_prompt = (
-            "नमस्ते दोस्तों, aaj main aapko ek bahut interesting AI tool dikhane wala hoon. "
-            "Coding, AI agent, LangGraph, ChatGPT, workflow, project, automation."
-        )
+    # Note: Do NOT pass mixed-script initial_prompt to Whisper for Hindi; it causes repetition loops ("ॐ aap aap").
+    # Use clean Devanagari/English or None so Whisper decodes speech cleanly, then transliterate + normalize to Hinglish.
 
     if use_faster:
         print(f"Loading faster-whisper CTranslate2 model '{args.model}' (compute_type=int8)...")
@@ -341,11 +340,12 @@ def main():
             "word_timestamps": True,
             "beam_size": 3,
             "temperature": 0.0,
+            "repetition_penalty": 1.25,
+            "no_repeat_ngram_size": 3,
             "condition_on_previous_text": False,
-            "no_speech_threshold": 0.5,
+            "no_speech_threshold": 0.65,
             "compression_ratio_threshold": 2.2,
-            "vad_filter": True,
-            "vad_parameters": dict(min_silence_duration_ms=350, speech_pad_ms=180),
+            "vad_filter": False,
             "task": task
         }
         if whisper_lang:

@@ -185,6 +185,7 @@ export class CaptionStudioService {
         '-y',
         '-i', mediaPath,
         '-vn',
+        '-af', 'highpass=f=80,dynaudnorm=f=150:g=15',
         '-acodec', 'pcm_s16le',
         '-ar', '16000',
         '-ac', '1',
