@@ -14,10 +14,13 @@ vm.runInContext(tmplCode, sandbox);
 const templates = sandbox.window.CAPTION_TEMPLATES;
 const categories = sandbox.window.CAPTION_TEMPLATE_CATEGORIES;
 const primitives = sandbox.window.CAPTION_ANIMATION_PRIMITIVES;
+const underlineStyles = sandbox.window.UNDERLINE_STYLES;
+const analyzeWordEmphasis = sandbox.window.analyzeWordEmphasis;
 
-assert.equal(templates.length, 300, `Expected exactly 300 templates, got ${templates.length}`);
-assert.equal(categories.length, 16, `Expected 'All' + 15 categories = 16, got ${categories.length}`);
+assert.equal(templates.length, 325, `Expected 325 templates (300 + 25 Cinematic Dynamic), got ${templates.length}`);
+assert.equal(categories.length, 17, `Expected 'All' + 16 categories = 17, got ${categories.length}`);
 assert.equal(primitives.length, 40, `Expected 40 animation primitives, got ${primitives.length}`);
+assert.ok(underlineStyles.length >= 16, 'Expected 15 underline styles + none');
 
 // 2. Check uniqueness & category distribution (15 categories x 20 each)
 const idSet = new Set();
@@ -36,8 +39,15 @@ for (const t of templates) {
 }
 
 for (const cat of categories.filter(c => c !== 'All')) {
-  assert.equal(catCounts[cat], 20, `Category "${cat}" expected 20 styles, got ${catCounts[cat]}`);
+  const expectedCount = cat === 'Cinematic Dynamic' ? 25 : 20;
+  assert.equal(catCounts[cat], expectedCount, `Category "${cat}" expected ${expectedCount} styles, got ${catCounts[cat]}`);
 }
+
+// 2b. Verify Dynamic Hinglish Keyword Emphasis on sample sentence
+const sample = 'Guys, agar aap AI seekhna chahte ho toh ye 3 tools aapki productivity completely change kar sakte hain.'.split(' ').map(w => ({ word: w }));
+const emp = analyzeWordEmphasis(sample, 'cinematic');
+const empWords = sample.filter((_, i) => emp[i].level > 0).map(w => w.word);
+assert.ok(empWords.some(w => /AI|3|tools|productivity|completely|change/i.test(w)), `Expected power words emphasized, got: ${empWords.join(', ')}`);
 
 // 3. Test SRT round-trip with Hinglish, Devanagari, and English
 function fmtSrtTime(sec) {
@@ -70,4 +80,4 @@ blocks.forEach((blk, idx) => {
   assert.equal(lines[2], sampleSegments[idx].text);
 });
 
-console.log('✅ ALL TESTS PASSED: 300 presets, 15x20 categories, 40 primitives, 0 duplicates, SRT round-trip (Hinglish + Devanagari + English)!');
+console.log('✅ ALL TESTS PASSED: 325 presets (15x20 + 25 Cinematic Dynamic), 40 primitives, 15 underlines, keyword emphasis, 0 duplicates, SRT round-trip!');

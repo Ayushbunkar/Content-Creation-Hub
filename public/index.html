@@ -104,6 +104,27 @@
     .anim-cap-wipe { animation: capMaskWipe 0.3s ease-out forwards; }
     @keyframes capPerspectiveTilt { 0% { transform: perspective(500px) rotateY(-18deg) scale(0.92); opacity: 0; } 100% { transform: perspective(500px) rotateY(0deg) scale(1); opacity: 1; } }
     .anim-cap-tilt { display: inline-block; animation: capPerspectiveTilt 0.28s ease-out forwards; }
+    /* 15 Animated Underline Effects */
+    @keyframes ulDrawLtr { 0% { transform: scaleX(0); transform-origin: left; } 100% { transform: scaleX(1); transform-origin: left; } }
+    @keyframes ulDrawRtl { 0% { transform: scaleX(0); transform-origin: right; } 100% { transform: scaleX(1); transform-origin: right; } }
+    @keyframes ulDrawCenter { 0% { transform: scaleX(0); transform-origin: center; } 100% { transform: scaleX(1); transform-origin: center; } }
+    @keyframes ulElastic { 0% { transform: scaleX(0); } 65% { transform: scaleX(1.12); } 100% { transform: scaleX(1); } }
+    .ul-bar { position: relative; display: inline-block; }
+    .ul-bar::after { content: ''; position: absolute; left: 0; right: 0; bottom: var(--ul-gap, -3px); height: var(--ul-thick, 3px); background: var(--ul-color, #FBBF24); border-radius: 2px; }
+    .ul-left-to-right::after { animation: ulDrawLtr 0.28s cubic-bezier(0.22,1,0.36,1) forwards; }
+    .ul-right-to-left::after { animation: ulDrawRtl 0.28s cubic-bezier(0.22,1,0.36,1) forwards; }
+    .ul-center-out::after { animation: ulDrawCenter 0.28s cubic-bezier(0.22,1,0.36,1) forwards; }
+    .ul-fast-cinematic::after { animation: ulDrawLtr 0.16s ease-out forwards; }
+    .ul-slow-editorial::after { animation: ulDrawLtr 0.45s ease-out forwards; height: 2px; }
+    .ul-elastic::after { animation: ulElastic 0.34s cubic-bezier(0.34,1.56,0.64,1) forwards; }
+    .ul-dual-stroke::after { border-top: 2px solid var(--ul-color, #FBBF24); border-bottom: 2px solid var(--ul-color, #FBBF24); background: transparent; height: 5px; animation: ulDrawLtr 0.28s ease-out forwards; }
+    .ul-brush-stroke::after, .ul-marker::after { height: 7px; opacity: 0.88; transform: skewX(-12deg); animation: ulDrawLtr 0.26s ease-out forwards; }
+    .ul-hand-drawn::after { height: 3px; border-radius: 99px; transform: rotate(-1deg); animation: ulDrawLtr 0.32s ease-out forwards; }
+    .ul-neon::after { box-shadow: 0 0 8px var(--ul-color, #00F5FF), 0 0 16px var(--ul-color, #00F5FF); animation: ulDrawCenter 0.25s ease-out forwards; }
+    .ul-gradient::after { background: linear-gradient(90deg, #FBBF24, #F472B6, #38BDF8); animation: ulDrawLtr 0.3s ease-out forwards; }
+    .ul-wavy::after { background: repeating-linear-gradient(135deg, var(--ul-color, #38BDF8) 0 4px, transparent 4px 7px); height: 4px; animation: ulDrawLtr 0.3s ease-out forwards; }
+    .ul-broken-line::after { background: repeating-linear-gradient(90deg, var(--ul-color, #FACC15) 0 6px, transparent 6px 10px); animation: ulDrawLtr 0.28s ease-out forwards; }
+    .ul-highlight-bar::after { top: 65%; bottom: -2px; height: auto; opacity: 0.45; z-index: -1; animation: ulDrawLtr 0.25s ease-out forwards; }
   </style>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen overflow-hidden">
@@ -147,6 +168,8 @@
 
     const CAPTION_TEMPLATE_CATEGORIES = window.CAPTION_TEMPLATE_CATEGORIES || ['All'];
     const CAPTION_TEMPLATES = window.CAPTION_TEMPLATES || [];
+    const UNDERLINE_STYLES = window.UNDERLINE_STYLES || [];
+    const analyzeWordEmphasis = window.analyzeWordEmphasis || ((w) => (w || []).map(() => ({ level: 0 })));
 
     // ==========================================
     // ==========================================
@@ -2228,7 +2251,13 @@
         italic: false,
         fxGlow: 0,
         motionPreset: 'auto',
-        assBase: ''
+        assBase: '',
+        aiEmphasis: 'automatic',
+        keywordScale: 1.6,
+        underlineStyle: 'auto',
+        underlineColor: '',
+        underlineThickness: 3,
+        underlineGap: -3
       });
 
       // Video Settings (Trim & Audio)
@@ -5850,6 +5879,61 @@
 
         const isWordBox = effectiveAnim === 'word-box' || matchedTmpl?.activeTreatment === 'word-box';
         const hasBannerBg = !isWordBox && (tp.boxBg || (matchedTmpl?.bgOpacity > 0 && matchedTmpl?.bgColor));
+        const empResults = analyzeWordEmphasis(segWords, s.aiEmphasis || 'automatic');
+        const activeUnderline = (s.underlineStyle && s.underlineStyle !== 'auto') ? s.underlineStyle : (matchedTmpl?.underlineStyle || 'none');
+        const kwScale = matchedTmpl?.isCinematicDynamic ? (s.keywordScale || matchedTmpl.scaleContrast || 1.65) : (s.keywordScale > 1.05 && matchedTmpl?.scaleContrast ? s.keywordScale : (matchedTmpl?.scaleContrast || 1.0));
+        const ulColor = s.underlineColor || matchedTmpl?.underlineColor || s.highlightColor || tp.accent || '#FBBF24';
+
+        const renderWordSpan = (w, idx) => {
+          const isWordActive = videoCurrentTime >= w.start && videoCurrentTime <= w.end;
+          const emp = empResults[idx] || { level: 0 };
+          const isEmphasized = emp.level > 0 || w.emphasis;
+          const wordScale = w.fontSizeScale || (emp.level === 2 ? Math.min(2.1, kwScale * 1.15) : (emp.level === 1 ? kwScale : 1.0));
+          const wordUl = w.underline ? (activeUnderline !== 'none' ? activeUnderline : 'left-to-right') : (isEmphasized && activeUnderline !== 'none' ? activeUnderline : 'none');
+          const ulClass = wordUl !== 'none' ? `ul-bar ul-${wordUl}` : '';
+          const isKey = !isWordBox && (effectiveAnim === 'fade-in' || effectiveAnim === 'static' || effectiveAnim === 'blur-in') && isEmphasized;
+          const active = isWordActive || isKey || isEmphasized;
+
+          return (
+            <span
+              key={idx}
+              class={`inline-block mx-1 transition-all duration-150 ${isWordActive ? animClass : ''} ${ulClass}`}
+              style={{
+                '--ul-color': ulColor,
+                '--ul-thick': `${s.underlineThickness || matchedTmpl?.underlineThickness || 3}px`,
+                '--ul-gap': `${s.underlineGap ?? -3}px`,
+                fontSize: wordScale > 1.05 ? `${Math.round(wordScale * 100)}%` : undefined,
+                lineHeight: wordScale > 1.3 ? 1.05 : undefined,
+                color: w.color ? w.color : (isWordBox && isWordActive ? (tp.accent === '#000000' ? '#000000' : '#FFFFFF') : (active ? (s.highlightColor || tp.accent || '#FFD700') : (s.color || tp.text || '#FFFFFF'))),
+                fontWeight: (w.bold || isEmphasized) ? '900' : undefined,
+                fontStyle: w.italic ? 'italic' : undefined,
+                textTransform: (isEmphasized && matchedTmpl?.isCinematicDynamic) ? 'uppercase' : undefined,
+                backgroundColor: (w.highlight || (isWordBox && isWordActive)) ? (s.highlightColor || tp.boxBg || '#FACC15') : 'transparent',
+                padding: (w.highlight || (isWordBox && isWordActive)) ? '2px 8px' : undefined,
+                borderRadius: (w.highlight || (isWordBox && isWordActive)) ? '8px' : undefined,
+                transform: isWordActive && !animClass ? 'scale(1.06)' : undefined
+              }}
+            >
+              {w.word}
+            </span>
+          );
+        };
+
+        if (matchedTmpl?.splitEmphasis) {
+          const normalWords = [];
+          const bigWords = [];
+          segWords.forEach((w, i) => {
+            if ((empResults[i]?.level || 0) > 0 || w.emphasis) bigWords.push({ w, i });
+            else normalWords.push({ w, i });
+          });
+          return (
+            <div style={{ ...baseStyle, textShadow: textShadowStyle }} class="px-4 py-2 text-center space-y-1">
+              {normalWords.length > 0 && <div class="opacity-90">{normalWords.map(x => renderWordSpan(x.w, x.i))}</div>}
+              {bigWords.length > 0 && <div>{bigWords.map(x => renderWordSpan(x.w, x.i))}</div>}
+            </div>
+          );
+        }
+
         return (
           <div
             style={{
@@ -5863,29 +5947,7 @@
             }}
             class={`px-4 py-2 ${hasBannerBg ? 'backdrop-blur-sm border border-white/10 inline-block mx-auto' : ''}`}
           >
-            {segWords.map((w, idx) => {
-              const isWordActive = videoCurrentTime >= w.start && videoCurrentTime <= w.end;
-              const isKey = !isWordBox && (effectiveAnim === 'fade-in' || effectiveAnim === 'static' || effectiveAnim === 'blur-in') && (idx === segWords.length - 1 || w.word.length > 5);
-              const active = isWordActive || isKey || w.emphasis;
-              return (
-                <span
-                  key={idx}
-                  class={`inline-block mx-1 transition-all duration-150 ${isWordActive ? animClass : ''}`}
-                  style={{
-                    color: w.color ? w.color : (isWordBox && isWordActive ? (tp.accent === '#000000' ? '#000000' : '#FFFFFF') : (active ? (s.highlightColor || tp.accent || '#FFD700') : (s.color || tp.text || '#FFFFFF'))),
-                    fontWeight: w.bold ? '900' : undefined,
-                    fontStyle: w.italic ? 'italic' : undefined,
-                    backgroundColor: (isWordBox && isWordActive) ? (s.highlightColor || tp.boxBg || '#FACC15') : 'transparent',
-                    padding: (isWordBox && isWordActive) ? '2px 8px' : undefined,
-                    borderRadius: (isWordBox && isWordActive) ? '8px' : undefined,
-                    borderBottom: (matchedTmpl?.activeTreatment === 'underline' && isWordActive) ? `3px solid ${s.highlightColor || '#FBBF24'}` : undefined,
-                    transform: isWordActive && !animClass ? 'scale(1.08)' : undefined
-                  }}
-                >
-                  {w.word}
-                </span>
-              );
-            })}
+            {segWords.map((w, idx) => renderWordSpan(w, idx))}
           </div>
         );
       };
@@ -12167,17 +12229,21 @@
                                   ))}
                                 </div>
 
-                                {/* Selected Word Inspector Bar */}
+                                {/* Selected Word Inspector Bar (Manual Emphasis, Underline, Size, Color, Split) */}
                                 {selectedWordLoc && segments[selectedWordLoc.segIdx]?.words?.[selectedWordLoc.wordIdx] && (() => {
                                   const selW = segments[selectedWordLoc.segIdx].words[selectedWordLoc.wordIdx];
                                   return (
                                     <div class="p-2 rounded-lg bg-indigo-950/50 border border-indigo-700/60 flex flex-wrap items-center gap-1.5 text-[10px]">
                                       <span class="font-bold text-indigo-300">Word: "{selW.word}"</span>
+                                      <button type="button" onClick={() => updateSelectedWord({ manualEmphasis: 'important', emphasis: true })} class={`px-1.5 py-0.5 rounded font-bold ${selW.manualEmphasis === 'important' ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-200'}`} title="Mark as Important">⭐ Important</button>
+                                      <button type="button" onClick={() => updateSelectedWord({ manualEmphasis: 'very_important', emphasis: true })} class={`px-1.5 py-0.5 rounded font-bold ${selW.manualEmphasis === 'very_important' ? 'bg-rose-500 text-white' : 'bg-slate-800 text-slate-200'}`} title="Make Very Important">🔥 Huge</button>
+                                      <button type="button" onClick={() => updateSelectedWord({ manualEmphasis: 'none', emphasis: false, underline: false, highlight: false, fontSizeScale: 1 })} class="px-1.5 py-0.5 bg-slate-800 hover:bg-slate-700 rounded text-slate-300" title="Remove Emphasis">🚫 Clear</button>
+                                      <button type="button" onClick={() => updateSelectedWord({ underline: !selW.underline })} class={`px-1.5 py-0.5 rounded underline font-bold ${selW.underline ? 'bg-cyan-500 text-slate-950' : 'bg-slate-800 text-slate-200'}`}>U</button>
+                                      <button type="button" onClick={() => updateSelectedWord({ highlight: !selW.highlight })} class={`px-1.5 py-0.5 rounded font-bold ${selW.highlight ? 'bg-yellow-400 text-slate-950' : 'bg-slate-800 text-slate-200'}`}>🟨</button>
+                                      <button type="button" onClick={() => updateSelectedWord({ fontSizeScale: Math.min(2.4, +((selW.fontSizeScale || 1.4) + 0.15).toFixed(2)) })} class="px-1.5 py-0.5 bg-slate-800 hover:bg-slate-700 rounded text-slate-200 font-bold">+Size</button>
                                       <button type="button" onClick={() => updateSelectedWord({ word: selW.word.toUpperCase() })} class="px-1.5 py-0.5 bg-slate-800 hover:bg-slate-700 rounded text-slate-200 font-bold">AA</button>
-                                      <button type="button" onClick={() => updateSelectedWord({ word: selW.word.toLowerCase() })} class="px-1.5 py-0.5 bg-slate-800 hover:bg-slate-700 rounded text-slate-200">aa</button>
                                       <button type="button" onClick={() => updateSelectedWord({ bold: !selW.bold })} class={`px-1.5 py-0.5 rounded font-black ${selW.bold ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-300'}`}>B</button>
                                       <button type="button" onClick={() => updateSelectedWord({ italic: !selW.italic })} class={`px-1.5 py-0.5 rounded italic ${selW.italic ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-300'}`}>I</button>
-                                      <button type="button" onClick={() => updateSelectedWord({ emphasis: !selW.emphasis })} class={`px-1.5 py-0.5 rounded font-bold ${selW.emphasis ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-300'}`}>✨</button>
                                       <input type="color" value={selW.color || customStyle.highlightColor} onChange={(e) => updateSelectedWord({ color: e.target.value })} class="w-5 h-5 rounded cursor-pointer bg-transparent border-0" title="Per-word color" />
                                       <button type="button" onClick={() => splitSegmentAtWord(selectedWordLoc.segIdx, selectedWordLoc.wordIdx)} class="px-1.5 py-0.5 bg-slate-800 hover:bg-indigo-600 rounded text-slate-200" title="Split caption here">✂️ Split</button>
                                       <button type="button" onClick={() => setSelectedWordLoc(null)} class="ml-auto text-slate-400 hover:text-white">✕</button>
@@ -12738,6 +12804,75 @@
                                     <option value="typewriter">⌨️ Typewriter Reveal</option>
                                     <option value="static">🔒 Static Clean</option>
                                   </select>
+                                </div>
+
+                                {/* AI Emphasis, Scale Contrast & 15 Animated Underline Engine */}
+                                <div class="p-3 rounded-xl bg-slate-950 border border-indigo-800/40 space-y-2.5">
+                                  <div class="text-[11px] font-black text-indigo-300 uppercase tracking-wider">✨ Cinematic Keyword Emphasis & Underlines</div>
+                                  <div class="grid grid-cols-2 gap-2">
+                                    <div>
+                                      <label class="block text-slate-400 mb-1">AI Emphasis Mode</label>
+                                      <select
+                                        value={customStyle.aiEmphasis || 'automatic'}
+                                        onChange={(e) => {
+                                          const updated = { ...customStyle, aiEmphasis: e.target.value };
+                                          setCustomStyle(updated);
+                                          saveProjectChanges(null, null, updated);
+                                        }}
+                                        class="w-full bg-slate-900 border border-slate-800 rounded p-1.5 text-slate-200"
+                                      >
+                                        <option value="automatic">🤖 Automatic (Smart Hinglish)</option>
+                                        <option value="minimal">🔹 Minimal (1 Keyword)</option>
+                                        <option value="balanced">⚖️ Balanced (1-2 Keywords)</option>
+                                        <option value="cinematic">🎬 Cinematic (Large + Underline)</option>
+                                        <option value="aggressive">🔥 Aggressive Contrast</option>
+                                        <option value="manual">✋ Manual Word Picks Only</option>
+                                      </select>
+                                    </div>
+                                    <div>
+                                      <label class="block text-slate-400 mb-1">15 Underline Styles</label>
+                                      <select
+                                        value={customStyle.underlineStyle || 'auto'}
+                                        onChange={(e) => {
+                                          const updated = { ...customStyle, underlineStyle: e.target.value };
+                                          setCustomStyle(updated);
+                                          saveProjectChanges(null, null, updated);
+                                        }}
+                                        class="w-full bg-slate-900 border border-slate-800 rounded p-1.5 text-slate-200"
+                                      >
+                                        <option value="auto">Auto (Match Preset)</option>
+                                        {UNDERLINE_STYLES.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
+                                      </select>
+                                    </div>
+                                  </div>
+                                  <div class="grid grid-cols-2 gap-2">
+                                    <div>
+                                      <label class="block text-slate-400 mb-1">Keyword Size Contrast ({Math.round((customStyle.keywordScale || 1.6) * 100)}%)</label>
+                                      <input
+                                        type="range" min="1.0" max="2.2" step="0.05"
+                                        value={customStyle.keywordScale || 1.6}
+                                        onChange={(e) => {
+                                          const updated = { ...customStyle, keywordScale: parseFloat(e.target.value) };
+                                          setCustomStyle(updated);
+                                          saveProjectChanges(null, null, updated);
+                                        }}
+                                        class="w-full accent-indigo-500"
+                                      />
+                                    </div>
+                                    <div>
+                                      <label class="block text-slate-400 mb-1">Underline Thickness ({customStyle.underlineThickness || 3}px)</label>
+                                      <input
+                                        type="range" min="1" max="8" step="1"
+                                        value={customStyle.underlineThickness || 3}
+                                        onChange={(e) => {
+                                          const updated = { ...customStyle, underlineThickness: parseInt(e.target.value) };
+                                          setCustomStyle(updated);
+                                          saveProjectChanges(null, null, updated);
+                                        }}
+                                        class="w-full accent-indigo-500"
+                                      />
+                                    </div>
+                                  </div>
                                 </div>
 
                                 <div class="grid grid-cols-2 gap-3">

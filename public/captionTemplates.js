@@ -20,7 +20,8 @@
     'News and Educational',
     'Reels, Stories and Status',
     'Indian, Hindi and Hinglish',
-    'Experimental and Advanced Motion'
+    'Experimental and Advanced Motion',
+    'Cinematic Dynamic'
   ];
 
   const ANIMATION_PRIMITIVES = [
@@ -456,7 +457,179 @@
     });
   });
 
+  // 25 Cinematic Dynamic & Keyword Emphasis Presets (301 - 325)
+  const CINEMATIC_DYNAMIC_SPECS = [
+    ['301-cinematic-underline', 'Cinematic Underline', 'Normal white captions with oversized keywords and smooth animated underline.', 'Montserrat', '700', 0, 0, '#FFFFFF', '#FBBF24', '#000000', 0, 2, 'left-to-right', 1.55, 'fade-in', 'underline-sweep', false],
+    ['302-power-word-punch', 'Power Word Punch', 'Important keywords suddenly scale up with a subtle spring animation.', 'Montserrat', '800', 0, 1, '#FFFFFF', '#FFE600', '#000000', 0, 3, 'none', 1.75, 'spring-pop', 'spring-pop', false],
+    ['303-editorial-emphasis', 'Editorial Emphasis', 'Elegant cinematic typography with large bold keywords and thin underlines.', 'Playfair Display', '700', 0, 0, '#F8FAFC', '#D4AF37', '#000000', 0, 1, 'slow-editorial', 1.6, 'blur-in', 'underline-sweep', false],
+    ['304-big-word-reveal', 'Big Word Reveal', 'Normal sentence remains small while important words appear dramatically large.', 'Inter', '800', 0, 0, '#CBD5E1', '#FFFFFF', '#000000', 0, 2, 'none', 1.9, 'scale-in', 'spring-pop', false],
+    ['305-yellow-marker-cinematic', 'Yellow Marker Cinematic', 'Large important keywords with yellow animated marker strokes underneath.', 'Montserrat', '800', 0, 1, '#FFFFFF', '#FACC15', '#000000', 0, 2, 'marker', 1.65, 'fade-in', 'marker-reveal', false],
+    ['306-signature-podcast', 'Signature Podcast', 'Bold white captions, large highlighted words and clean underline animation.', 'Poppins', '800', 0, 0, '#FFFFFF', '#38BDF8', '#000000', 0, 2, 'center-out', 1.55, 'slide-up', 'underline-sweep', false],
+    ['307-minimal-kinetic', 'Minimal Kinetic', 'Small clean text with important words enlarged through smooth transitions.', 'Inter', '600', 0, 0, '#E2E8F0', '#FFFFFF', '#000000', 0, 1, 'fast-cinematic', 1.5, 'fade-in', 'scale-in', false],
+    ['308-double-underline', 'Double Underline', 'Important words appear with two animated underline strokes.', 'Montserrat', '800', 0, 0, '#FFFFFF', '#FBBF24', '#000000', 0, 2, 'dual-stroke', 1.55, 'fade-in', 'underline-sweep', false],
+    ['309-word-zoom-cinematic', 'Word Zoom Cinematic', 'Important words zoom in smoothly, settle and return to normal scale.', 'Montserrat', '800', 0, 0, '#FFFFFF', '#22D3EE', '#000000', 0, 2, 'none', 1.7, 'zoom-in', 'zoom-in', false],
+    ['310-highlight-and-punch', 'Highlight & Punch', 'Important words receive a background highlight and controlled scale punch.', 'Montserrat', '900', 0, 1, '#FFFFFF', '#000000', '#FACC15', 1, 0, 'highlight-bar', 1.6, 'spring-pop', 'marker-reveal', false],
+    ['311-dramatic-serif', 'Dramatic Serif', 'Elegant serif typography with enlarged key phrases and cinematic entrance.', 'Playfair Display', '700', 1, 0, '#FDF6E2', '#F59E0B', '#000000', 0, 1, 'slow-editorial', 1.65, 'blur-in', 'fade-in', false],
+    ['312-bold-documentary', 'Bold Documentary', 'Documentary-inspired captions with large important words and fine underlines.', 'Inter', '800', 0, 0, '#F1F5F9', '#FBBF24', '#000000', 0, 2, 'left-to-right', 1.6, 'slide-up', 'underline-sweep', false],
+    ['313-white-and-gold', 'White & Gold', 'White sentence text with gold oversized keywords and a gold underline.', 'Playfair Display', '700', 0, 0, '#FFFFFF', '#D4AF37', '#000000', 0, 1, 'gradient', 1.7, 'fade-in', 'underline-sweep', false],
+    ['314-split-emphasis', 'Split Emphasis', 'Normal words appear on line 1 while powerful keywords appear larger on line 2.', 'Montserrat', '800', 0, 1, '#CBD5E1', '#FFE600', '#000000', 0, 2, 'center-out', 1.8, 'slide-up', 'spring-pop', true],
+    ['315-kinetic-underline', 'Kinetic Underline', 'A line draws itself beneath important words following the spoken timing.', 'Poppins', '700', 0, 0, '#FFFFFF', '#34D399', '#000000', 0, 2, 'elastic', 1.5, 'fade-in', 'underline-sweep', false],
+    ['316-focus-word', 'Focus Word', 'Entire sentence stays subtle while one important word gets large central focus.', 'Montserrat', '800', 0, 0, '#94A3B8', '#FFFFFF', '#000000', 0, 2, 'center-out', 1.95, 'blur-in', 'scale-in', false],
+    ['317-cinematic-marker', 'Cinematic Marker', 'Large expressive keywords with hand-drawn marker animation.', 'Poppins', '800', 0, 0, '#FFFFFF', '#FBBF24', '#000000', 0, 2, 'brush-stroke', 1.65, 'fade-in', 'marker-reveal', false],
+    ['318-scale-contrast', 'Scale Contrast', 'Alternating small normal words and oversized emphasis words.', 'Oswald', '900', 0, 1, '#CBD5E1', '#FFDE00', '#000000', 0, 3, 'none', 1.85, 'spring-pop', 'spring-pop', false],
+    ['319-neon-underline', 'Neon Underline', 'Important words enlarge and receive a subtle animated neon underline.', 'Space Grotesk', '800', 0, 0, '#FFFFFF', '#00F5FF', '#000000', 0, 1, 'neon', 1.6, 'fade-in', 'glow-pulse', false],
+    ['320-luxury-podcast', 'Luxury Podcast', 'Premium typography with oversized serif keywords and elegant transitions.', 'Playfair Display', '700', 0, 0, '#F5E6C8', '#D4AF37', '#000000', 0, 1, 'hand-drawn', 1.65, 'blur-in', 'underline-sweep', false],
+    ['321-word-drop', 'Word Drop', 'Important words drop into position with controlled cinematic easing.', 'Montserrat', '900', 0, 1, '#FFFFFF', '#F97316', '#000000', 0, 2, 'right-to-left', 1.7, 'slide-down', 'spring-pop', false],
+    ['322-progressive-emphasis', 'Progressive Emphasis', 'Important words gradually grow in size while being spoken.', 'Poppins', '800', 0, 0, '#FFFFFF', '#38BDF8', '#000000', 0, 2, 'wavy', 1.6, 'scale-in', 'wave-movement', false],
+    ['323-red-accent', 'Red Accent', 'White captions with large red emphasis words and animated red underline.', 'Montserrat', '900', 0, 1, '#FFFFFF', '#EF4444', '#000000', 0, 2, 'fast-cinematic', 1.7, 'spring-pop', 'underline-sweep', false],
+    ['324-dramatic-keyword-stack', 'Dramatic Keyword Stack', 'Normal sentence transitions into a large two-line keyword composition.', 'Oswald', '900', 0, 1, '#E2E8F0', '#FACC15', '#000000', 0, 3, 'broken-line', 1.85, 'slide-up', 'spring-pop', true],
+    ['325-master-cinematic', 'Master Cinematic', 'Combines large keyword emphasis, underline, scale animation and cinematic fades.', 'Montserrat', '800', 0, 0, '#FFFFFF', '#FBBF24', '#000000', 0, 2, 'left-to-right', 1.75, 'blur-in', 'spring-pop', false]
+  ];
+
+  CINEMATIC_DYNAMIC_SPECS.forEach((row) => {
+    const [
+      id, name, desc, font, fontWeight, italic, uppercase,
+      color, activeColor, bgColor, bgOpacity, outlineWidth,
+      underlineStyle, scaleContrast, entryAnim, highlightAnim, splitEmphasis
+    ] = row;
+    const numStr = String(num).padStart(3, '0');
+    TEMPLATES.push({
+      id,
+      num: numStr,
+      name,
+      category: 'Cinematic Dynamic',
+      trending: true,
+      recommended: true,
+      isCinematicDynamic: true,
+      scaleContrast,
+      underlineStyle,
+      underlineColor: activeColor,
+      underlineThickness: 3,
+      underlineGap: 4,
+      splitEmphasis,
+      emphasisLevel: scaleContrast >= 1.75 ? 'high' : 'medium',
+      font,
+      fontSize: 44,
+      fontWeight,
+      fontStyle: italic ? 'italic' : 'normal',
+      uppercase: !!uppercase,
+      italic: !!italic,
+      letterSpacing: 0.3,
+      lineHeight: 1.3,
+      color,
+      activeColor,
+      gradient: underlineStyle === 'gradient' ? `linear-gradient(90deg, ${color}, ${activeColor})` : '',
+      outlineColor: '#000000',
+      outlineWidth,
+      bgColor,
+      bgOpacity,
+      borderRadius: bgOpacity > 0 ? 8 : 0,
+      padding: bgOpacity > 0 ? '4px 12px' : '4px 8px',
+      shadow: underlineStyle === 'neon' ? `0 0 14px ${activeColor}` : '0 3px 12px rgba(0,0,0,0.92)',
+      glow: underlineStyle === 'neon' ? `0 0 14px ${activeColor}` : '',
+      alignment: 'center',
+      anchor: 'bottom',
+      maxWordsPerLine: 5,
+      maxLines: 2,
+      activeTreatment: underlineStyle === 'highlight-bar' ? 'word-box' : (underlineStyle !== 'none' ? 'underline' : 'scale'),
+      inactiveTreatment: 'normal',
+      entryAnim,
+      exitAnim: 'fade-out',
+      highlightAnim,
+      anim: entryAnim,
+      easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+      durationMs: 260,
+      staggerMs: 40,
+      intensity: 1.0,
+      safeMargins: { top: 80, bottom: 140, left: 60, right: 60 },
+      swatches: SWATCHES,
+      desc,
+      assBase: underlineStyle === 'highlight-bar' ? 'yellow-box-highlight' : (underlineStyle === 'neon' ? 'neon-captions' : 'minimal-montserrat'),
+      preview: {
+        bg: '#0b0b11',
+        text: color,
+        accent: activeColor,
+        boxBg: bgOpacity > 0 ? bgColor : '',
+        uppercase: !!uppercase,
+        italic: !!italic,
+        weight: fontWeight,
+        stroke: outlineWidth > 0 ? `${outlineWidth}px #000000` : '',
+        glow: underlineStyle === 'neon' ? `0 0 12px ${activeColor}` : ''
+      }
+    });
+    num++;
+  });
+
+  const UNDERLINE_STYLES = [
+    { id: 'none', name: 'None' },
+    { id: 'left-to-right', name: '1. Left-to-Right Draw' },
+    { id: 'right-to-left', name: '2. Right-to-Left Draw' },
+    { id: 'center-out', name: '3. Center-Out Draw' },
+    { id: 'dual-stroke', name: '4. Dual-Stroke Double' },
+    { id: 'brush-stroke', name: '5. Brush Stroke' },
+    { id: 'marker', name: '6. Yellow/Accent Marker' },
+    { id: 'hand-drawn', name: '7. Hand-Drawn' },
+    { id: 'neon', name: '8. Neon Glow Underline' },
+    { id: 'gradient', name: '9. Animated Gradient' },
+    { id: 'elastic', name: '10. Elastic Draw' },
+    { id: 'wavy', name: '11. Wavy Underline' },
+    { id: 'fast-cinematic', name: '12. Fast Cinematic' },
+    { id: 'slow-editorial', name: '13. Slow Editorial' },
+    { id: 'broken-line', name: '14. Broken Dashed' },
+    { id: 'highlight-bar', name: '15. Highlight Bar' }
+  ];
+
+  // Dynamic Hinglish + English Keyword Emphasis Analyzer (respects manual overrides!)
+  const STOP_WORDS = new Set([
+    'aaj', 'kal', 'abhi', 'main', 'mai', 'hum', 'aap', 'aapko', 'aapki', 'aapke', 'apne', 'apna',
+    'ek', 'ye', 'yeh', 'woh', 'wo', 'is', 'us', 'toh', 'agar', 'aur', 'ya', 'ke', 'ka', 'ki',
+    'me', 'mein', 'par', 'pe', 'se', 'ko', 'hai', 'hain', 'hoon', 'ho', 'tha', 'thi', 'the',
+    'kar', 'karo', 'karte', 'sakte', 'sakta', 'sakti', 'wala', 'wale', 'wali', 'raha', 'rahi', 'rhe',
+    'guys', 'bhai', 'yaar', 'bahut', 'kaafi', 'bhi', 'nahi', 'haan', 'jo', 'seekhna', 'chahte',
+    'the', 'a', 'an', 'and', 'or', 'to', 'for', 'of', 'in', 'on', 'with', 'that', 'this', 'you', 'your', 'can', 'will'
+  ]);
+  const POWER_WORDS = new Set([
+    'ai', 'tool', 'tools', 'important', 'completely', 'change', 'secret', 'trick', 'amazing', 'viral',
+    'best', 'fast', 'free', 'pro', 'mistake', 'stop', 'never', 'always', 'productivity', 'system',
+    'workflow', 'workflows', 'automation', 'automate', 'agent', 'agents', 'coding', 'langgraph',
+    'chatgpt', 'openai', 'claude', 'gemini', 'python', 'api', 'mcp', 'rag', 'money', 'business',
+    'growth', 'revenue', 'success', 'crazy', 'insane', 'zaroori', 'zabardast', 'dhamaka', 'khatarnak'
+  ]);
+
+  function analyzeWordEmphasis(words, aiMode) {
+    const mode = aiMode || 'automatic';
+    if (!Array.isArray(words) || words.length === 0) return [];
+    const maxAuto = mode === 'minimal' ? 1 : (mode === 'aggressive' ? 4 : 2);
+    let autoCount = 0;
+
+    return words.map((w, idx) => {
+      // Manual override NEVER overridden by AI
+      if (w.manualEmphasis === 'very_important') return { level: 2, isManual: true };
+      if (w.manualEmphasis === 'important' || w.emphasis) return { level: 1, isManual: true };
+      if (w.manualEmphasis === 'none') return { level: 0, isManual: true };
+      if (mode === 'manual') return { level: 0, isManual: false };
+
+      const clean = String(w.word || '').toLowerCase().replace(/[^a-z0-9\u0900-\u097f]/g, '');
+      if (!clean) return { level: 0, isManual: false };
+
+      const isNumber = /^\d+[%xkm]?$/i.test(clean);
+      const isPower = POWER_WORDS.has(clean);
+      const isLongContentWord = !STOP_WORDS.has(clean) && clean.length >= 6;
+      const prevClean = idx > 0 ? String(words[idx - 1].word || '').toLowerCase().replace(/[^a-z0-9]/g, '') : '';
+      const followsNumber = /^\d+$/.test(prevClean) && !STOP_WORDS.has(clean);
+
+      if (autoCount < maxAuto && (isNumber || isPower || followsNumber || (mode === 'aggressive' && isLongContentWord))) {
+        autoCount++;
+        const level = (isPower && (mode === 'cinematic' || mode === 'aggressive')) || followsNumber ? 2 : 1;
+        return { level, isManual: false };
+      }
+      return { level: 0, isManual: false };
+    });
+  }
+
   window.CAPTION_TEMPLATE_CATEGORIES = CATEGORIES;
   window.CAPTION_ANIMATION_PRIMITIVES = ANIMATION_PRIMITIVES;
+  window.UNDERLINE_STYLES = UNDERLINE_STYLES;
+  window.analyzeWordEmphasis = analyzeWordEmphasis;
   window.CAPTION_TEMPLATES = TEMPLATES;
 })();

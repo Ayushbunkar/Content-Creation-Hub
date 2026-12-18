@@ -574,22 +574,36 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
       } else if (highlightMode === 'entire-sentence') {
         textFormatted = `{\\c${assSecondary}\\b1}${textFormatted}`;
       } else {
-        // 'keyword-emphasis' mode: highlight 1-2 impactful words in accent color
-        const words = textFormatted.split(/\s+/);
-        if (words.length > 2) {
-          // Find longest or most impactful word to highlight
-          let bestIdx = 1;
-          let maxLen = 0;
-          words.forEach((w, idx) => {
-            const cleanW = w.replace(/[^\w]/g, '');
-            if (cleanW.length > maxLen) {
-              maxLen = cleanW.length;
-              bestIdx = idx;
-            }
-          });
-          words[bestIdx] = `{\\c${assSecondary}\\b1}${words[bestIdx]}{\\c${assPrimary}\\b0}`;
-          textFormatted = words.join(' ');
-        }
+        // 'keyword-emphasis' & Cinematic Dynamic mode: enlarge + bold + optional underline for important Hinglish/English keywords
+        const isCinematicDyn = /^3\d\d-/.test(template) || (customStyle?.keywordScale && customStyle.keywordScale > 1.05);
+        const kwScale = isCinematicDyn ? Math.min(2.1, Math.max(1.25, Number(customStyle?.keywordScale || 1.6))) : 1.0;
+        const bigFontSize = Math.round(s.fontSize * kwScale);
+        const useUnderline = (customStyle?.underlineStyle && customStyle.underlineStyle !== 'none' && customStyle.underlineStyle !== 'auto') ||
+          /^3(01|03|05|06|08|12|13|14|15|16|17|19|20|21|22|23|24|25)-/.test(template);
+        const POWER_SET = new Set(['ai','tool','tools','important','completely','change','secret','trick','amazing','viral','best','fast','free','pro','productivity','system','workflow','workflows','automation','automate','agent','agents','coding','langgraph','chatgpt','openai','claude','gemini','python','api','mcp','rag','money','business','growth','revenue','success','zaroori','zabardast']);
+        const segWordsArr: any[] = Array.isArray(seg.words) && seg.words.length > 0
+          ? seg.words
+          : textFormatted.split(/\s+/).map(w => ({ word: w }));
+
+        const renderedTokens = segWordsArr.map((wObj: any) => {
+          const rawW = cleanCaptionText(String(wObj.word || '')).trim();
+          if (!rawW) return '';
+          const cleanLow = rawW.toLowerCase().replace(/[^\w]/g, '');
+          const isManualImp = wObj.manualEmphasis === 'important' || wObj.manualEmphasis === 'very_important' || wObj.emphasis;
+          const isAutoImp = wObj.manualEmphasis !== 'none' && (POWER_SET.has(cleanLow) || /^\d+[%xkm]?$/i.test(cleanLow) || cleanLow.length >= 7);
+          const emp = isManualImp || isAutoImp;
+          const wColor = wObj.color ? hexToAssColor(wObj.color, '00') : assSecondary;
+          if (emp && isCinematicDyn) {
+            const uTag = (useUnderline || wObj.underline) ? '\\u1' : '';
+            const uOff = (useUnderline || wObj.underline) ? '\\u0' : '';
+            const sz = wObj.manualEmphasis === 'very_important' ? Math.round(bigFontSize * 1.15) : bigFontSize;
+            return `{\\fs${sz}\\b1\\c${wColor}${uTag}}${rawW.toUpperCase()}{\\fs${s.fontSize}\\b0\\c${assPrimary}${uOff}}`;
+          } else if (emp) {
+            return `{\\c${wColor}\\b1}${rawW}{\\c${assPrimary}\\b0}`;
+          }
+          return rawW;
+        }).filter(Boolean);
+        textFormatted = renderedTokens.join(' ');
       }
 
       // Template-specific signature treatments
