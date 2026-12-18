@@ -76,6 +76,34 @@
       75% { transform: translateX(2px) rotate(1deg); }
     }
     .anim-cap-shake { display: inline-block; animation: capShake 0.18s ease-in-out; }
+    @keyframes capFadeIn { 0% { opacity: 0; } 100% { opacity: 1; } }
+    .anim-cap-fade { animation: capFadeIn 0.25s ease-out forwards; }
+    @keyframes capScaleIn { 0% { transform: scale(0.75); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+    .anim-cap-scale { display: inline-block; animation: capScaleIn 0.22s ease-out forwards; }
+    @keyframes capSlideDown { 0% { transform: translateY(-14px); opacity: 0; } 100% { transform: translateY(0); opacity: 1; } }
+    .anim-cap-slide-down { animation: capSlideDown 0.22s ease-out forwards; }
+    @keyframes capSlideLeft { 0% { transform: translateX(18px); opacity: 0; } 100% { transform: translateX(0); opacity: 1; } }
+    .anim-cap-slide-left { animation: capSlideLeft 0.22s ease-out forwards; }
+    @keyframes capSlideRight { 0% { transform: translateX(-18px); opacity: 0; } 100% { transform: translateX(0); opacity: 1; } }
+    .anim-cap-slide-right { animation: capSlideRight 0.22s ease-out forwards; }
+    @keyframes capZoomIn { 0% { transform: scale(1.35); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+    .anim-cap-zoom { display: inline-block; animation: capZoomIn 0.24s cubic-bezier(0.22,1,0.36,1) forwards; }
+    @keyframes capRotateIn { 0% { transform: rotate(-7deg) scale(0.88); opacity: 0; } 100% { transform: rotate(0deg) scale(1); opacity: 1; } }
+    .anim-cap-rotate { display: inline-block; animation: capRotateIn 0.24s ease-out forwards; }
+    @keyframes capFlipIn { 0% { transform: perspective(400px) rotateX(65deg); opacity: 0; } 100% { transform: perspective(400px) rotateX(0deg); opacity: 1; } }
+    .anim-cap-flip { display: inline-block; animation: capFlipIn 0.28s ease-out forwards; }
+    @keyframes capGlitch {
+      0% { transform: translate(0); filter: hue-rotate(0deg); }
+      25% { transform: translate(-2px, 1px); filter: hue-rotate(45deg); }
+      50% { transform: translate(2px, -1px); }
+      75% { transform: translate(-1px, 0); }
+      100% { transform: translate(0); filter: hue-rotate(0deg); }
+    }
+    .anim-cap-glitch { display: inline-block; animation: capGlitch 0.25s steps(2) forwards; }
+    @keyframes capMaskWipe { 0% { clip-path: inset(0 100% 0 0); } 100% { clip-path: inset(0 0 0 0); } }
+    .anim-cap-wipe { animation: capMaskWipe 0.3s ease-out forwards; }
+    @keyframes capPerspectiveTilt { 0% { transform: perspective(500px) rotateY(-18deg) scale(0.92); opacity: 0; } 100% { transform: perspective(500px) rotateY(0deg) scale(1); opacity: 1; } }
+    .anim-cap-tilt { display: inline-block; animation: capPerspectiveTilt 0.28s ease-out forwards; }
   </style>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen overflow-hidden">
@@ -2135,7 +2163,7 @@
       const [transcribeLang, setTranscribeLang] = useState('hinglish');
       const [capTemplateSearch, setCapTemplateSearch] = useState('');
       const [capTemplateCategory, setCapTemplateCategory] = useState('All');
-      const [capPreviewSample, setCapPreviewSample] = useState('MAKE IT LOOK');
+      const [capPreviewSample, setCapPreviewSample] = useState('Aaj main aapko ek amazing trick batane wala hoon.');
       const [editingWordKey, setEditingWordKey] = useState(null);
       const [editingWordVal, setEditingWordVal] = useState('');
       const [rawSrtText, setRawSrtText] = useState('');
@@ -2155,6 +2183,23 @@
       const [undoStack, setUndoStack] = useState([]);
       const [redoStack, setRedoStack] = useState([]);
       const [activeWordIndex, setActiveWordIndex] = useState(-1);
+      const [groupingMode, setGroupingMode] = useState('smart-phrase');
+      const [selectedWordLoc, setSelectedWordLoc] = useState(null); // { segIdx, wordIdx }
+      const [timelineZoom, setTimelineZoom] = useState(1);
+      const [hoveredTemplateId, setHoveredTemplateId] = useState(null);
+      const [galleryViewMode, setGalleryViewMode] = useState('grid'); // grid, compact, list
+      const [galleryCollection, setGalleryCollection] = useState('all'); // all, trending, recommended, favorites, recent, mine
+      const [galleryLimit, setGalleryLimit] = useState(60);
+      const [exportFps, setExportFps] = useState(30);
+      const [favoriteTemplates, setFavoriteTemplates] = useState(() => {
+        try { return JSON.parse(localStorage.getItem('cap_favorites') || '[]'); } catch { return []; }
+      });
+      const [recentTemplates, setRecentTemplates] = useState(() => {
+        try { return JSON.parse(localStorage.getItem('cap_recent') || '[]'); } catch { return []; }
+      });
+      const [personalPresets, setPersonalPresets] = useState(() => {
+        try { return JSON.parse(localStorage.getItem('cap_personal_presets') || '[]'); } catch { return []; }
+      });
 
       // Custom Styling State
       const [customStyle, setCustomStyle] = useState({
@@ -5112,25 +5157,233 @@
         pushUndo(updated);
       };
 
+      const getAnimClass = (animName) => {
+        switch (animName) {
+          case 'pop': case 'spring-pop': return 'animate-word-pop';
+          case 'roll': return 'anim-cap-roll';
+          case 'bounce': case 'elastic-bounce': return 'anim-cap-bounce';
+          case 'slide-up': case 'word-stagger': case 'char-stagger': return 'anim-cap-slide';
+          case 'slide-down': return 'anim-cap-slide-down';
+          case 'slide-left': return 'anim-cap-slide-left';
+          case 'slide-right': return 'anim-cap-slide-right';
+          case 'zoom-in': return 'anim-cap-zoom';
+          case 'rotate-in': return 'anim-cap-rotate';
+          case 'flip-in': return 'anim-cap-flip';
+          case 'blur-in': case 'shadow-reveal': return 'anim-cap-blur';
+          case 'glow': case 'glow-pulse': return 'animate-pulse-glow';
+          case 'wave': case 'wave-movement': return 'anim-cap-wave';
+          case 'shake': case 'glitch': case 'rgb-split': case 'scramble-reveal': return 'anim-cap-glitch';
+          case 'mask-reveal': case 'wipe-reveal': case 'marker-reveal': case 'underline-sweep': case 'handwriting-reveal': return 'anim-cap-wipe';
+          case 'perspective-tilt': case '3d-extrusion': return 'anim-cap-tilt';
+          case 'scale-in': case 'particle-entrance': case 'text-scatter': return 'anim-cap-scale';
+          case 'fade-in': return 'anim-cap-fade';
+          default: return '';
+        }
+      };
+
       const applyCaptionTemplate = (tmpl, overrideAccent) => {
         if (!tmpl) return;
         const p = tmpl.preview || {};
         const updatedStyle = {
           ...customStyle,
           fontFamily: tmpl.font || customStyle.fontFamily,
-          color: p.text || '#FFFFFF',
-          highlightColor: overrideAccent || p.accent || '#FFD700',
-          bgColor: p.boxBg || '#000000',
-          uppercase: !!p.uppercase,
-          italic: !!p.italic,
-          fontWeight: p.weight || '800',
-          outlineWidth: p.stroke ? 3 : 2,
-          fxGlow: p.glow ? 8 : 0,
-          motionPreset: tmpl.anim || 'auto',
+          fontSize: tmpl.fontSize || customStyle.fontSize,
+          color: tmpl.color || p.text || '#FFFFFF',
+          highlightColor: overrideAccent || tmpl.activeColor || p.accent || '#FFD700',
+          bgColor: tmpl.bgColor || p.boxBg || '#000000',
+          bgOpacity: tmpl.bgOpacity !== undefined ? tmpl.bgOpacity : customStyle.bgOpacity,
+          uppercase: !!(tmpl.uppercase ?? p.uppercase),
+          italic: !!(tmpl.italic ?? p.italic),
+          fontWeight: tmpl.fontWeight || p.weight || '800',
+          outlineWidth: tmpl.outlineWidth !== undefined ? tmpl.outlineWidth : (p.stroke ? 3 : 2),
+          outlineColor: tmpl.outlineColor || '#000000',
+          letterSpacing: tmpl.letterSpacing !== undefined ? tmpl.letterSpacing : 0,
+          fxGlow: (tmpl.glow || p.glow) ? 8 : 0,
+          motionPreset: tmpl.entryAnim || tmpl.anim || 'auto',
           assBase: tmpl.assBase || ''
         };
         setCustomStyle(updatedStyle);
         saveProjectChanges(null, tmpl.id, updatedStyle);
+        setRecentTemplates(prev => {
+          const next = [tmpl.id, ...prev.filter(x => x !== tmpl.id)].slice(0, 24);
+          try { localStorage.setItem('cap_recent', JSON.stringify(next)); } catch {}
+          return next;
+        });
+      };
+
+      const toggleFavoriteTemplate = (tmplId) => {
+        setFavoriteTemplates(prev => {
+          const next = prev.includes(tmplId) ? prev.filter(x => x !== tmplId) : [tmplId, ...prev];
+          try { localStorage.setItem('cap_favorites', JSON.stringify(next)); } catch {}
+          return next;
+        });
+      };
+
+      const savePersonalPreset = () => {
+        const name = prompt('Enter a name for your custom preset:', `My Style ${personalPresets.length + 1}`);
+        if (!name || !name.trim()) return;
+        const baseId = activeCapProject?.caption_template || '001-clean-slate';
+        const baseTmpl = CAPTION_TEMPLATES.find(t => t.id === baseId) || CAPTION_TEMPLATES[0];
+        const newPreset = {
+          ...(baseTmpl || {}),
+          id: `custom-${Date.now()}`,
+          num: 'MY',
+          name: name.trim(),
+          category: 'My Presets',
+          font: customStyle.fontFamily,
+          fontSize: customStyle.fontSize,
+          fontWeight: customStyle.fontWeight,
+          uppercase: customStyle.uppercase,
+          italic: customStyle.italic,
+          color: customStyle.color,
+          activeColor: customStyle.highlightColor,
+          bgColor: customStyle.bgColor,
+          bgOpacity: customStyle.bgOpacity,
+          outlineWidth: customStyle.outlineWidth,
+          outlineColor: customStyle.outlineColor,
+          letterSpacing: customStyle.letterSpacing,
+          entryAnim: customStyle.motionPreset === 'auto' ? (baseTmpl?.entryAnim || 'spring-pop') : customStyle.motionPreset,
+          anim: customStyle.motionPreset === 'auto' ? (baseTmpl?.anim || 'spring-pop') : customStyle.motionPreset,
+          glow: customStyle.fxGlow > 0 ? `0 0 ${customStyle.fxGlow * 2}px ${customStyle.highlightColor}` : '',
+          preview: {
+            bg: '#0c0c12',
+            text: customStyle.color,
+            accent: customStyle.highlightColor,
+            boxBg: customStyle.bgOpacity > 0 ? customStyle.bgColor : '',
+            uppercase: customStyle.uppercase,
+            italic: customStyle.italic,
+            weight: customStyle.fontWeight,
+            stroke: customStyle.outlineWidth > 0 ? `${customStyle.outlineWidth}px ${customStyle.outlineColor}` : '',
+            glow: customStyle.fxGlow > 0 ? `0 0 ${customStyle.fxGlow * 2}px ${customStyle.highlightColor}` : ''
+          }
+        };
+        const next = [newPreset, ...personalPresets];
+        setPersonalPresets(next);
+        try { localStorage.setItem('cap_personal_presets', JSON.stringify(next)); } catch {}
+        alert(`✅ Saved "${newPreset.name}" to My Presets!`);
+      };
+
+      const resetToPreset = () => {
+        const tmpl = CAPTION_TEMPLATES.find(t => t.id === activeCapProject?.caption_template) || personalPresets.find(t => t.id === activeCapProject?.caption_template);
+        if (tmpl) applyCaptionTemplate(tmpl);
+      };
+
+      // Instant Caption Grouping without re-transcribing!
+      const applyGroupingMode = (mode) => {
+        setGroupingMode(mode);
+        const segs = activeCapProject?.transcript_json?.segments || [];
+        if (segs.length === 0) return;
+
+        // Flatten all words preserving timestamps and word-level formatting
+        const allWords = [];
+        segs.forEach(s => {
+          if (Array.isArray(s.words) && s.words.length > 0) {
+            s.words.forEach(w => allWords.push({ ...w }));
+          } else {
+            const parts = String(s.text || '').trim().split(/\s+/).filter(Boolean);
+            const dur = Math.max(0.2, (s.end || 0) - (s.start || 0));
+            const step = dur / Math.max(1, parts.length);
+            parts.forEach((w, i) => allWords.push({
+              word: w,
+              start: +(s.start + i * step).toFixed(2),
+              end: +(s.start + (i + 1) * step).toFixed(2),
+              score: 0.99
+            }));
+          }
+        });
+        if (allWords.length === 0) return;
+
+        const chunkSize =
+          mode === 'word-by-word' ? 1 :
+          mode === 'two-words' ? 2 :
+          mode === 'three-words' ? 3 :
+          mode === 'four-words' ? 4 :
+          mode === 'complete-sentence' ? 14 : 5;
+
+        const grouped = [];
+        let buf = [];
+        for (let i = 0; i < allWords.length; i++) {
+          const w = allWords[i];
+          buf.push(w);
+          const nextW = allWords[i + 1];
+          const pauseGap = nextW ? (nextW.start - w.end) : 0;
+          const endsSentence = /[.!?।]$/.test(w.word);
+          const shouldBreak =
+            buf.length >= chunkSize ||
+            (mode === 'complete-sentence' && endsSentence) ||
+            (mode === 'smart-phrase' && (endsSentence || (buf.length >= 3 && pauseGap > 0.35)));
+          if (shouldBreak || i === allWords.length - 1) {
+            grouped.push({
+              id: grouped.length + 1,
+              start: buf[0].start,
+              end: Math.max(buf[0].start + 0.2, buf[buf.length - 1].end),
+              text: buf.map(x => x.word).join(' '),
+              words: buf
+            });
+            buf = [];
+          }
+        }
+        pushUndo(grouped);
+      };
+
+      const updateSelectedWord = (patch) => {
+        if (!selectedWordLoc || !activeCapProject?.transcript_json?.segments) return;
+        const { segIdx, wordIdx } = selectedWordLoc;
+        const updated = activeCapProject.transcript_json.segments.map((seg, sI) => {
+          if (sI !== segIdx || !Array.isArray(seg.words)) return seg;
+          const nextWords = seg.words.map((w, wI) => wI === wordIdx ? { ...w, ...patch } : w);
+          return { ...seg, words: nextWords, text: nextWords.map(x => x.word).join(' ') };
+        });
+        pushUndo(updated);
+      };
+
+      const splitSegmentAtWord = (segIdx, wordIdx) => {
+        const segs = activeCapProject?.transcript_json?.segments || [];
+        const seg = segs[segIdx];
+        if (!seg || !Array.isArray(seg.words) || wordIdx <= 0 || wordIdx >= seg.words.length) return;
+        const leftWords = seg.words.slice(0, wordIdx);
+        const rightWords = seg.words.slice(wordIdx);
+        const leftSeg = { ...seg, end: leftWords[leftWords.length - 1].end, text: leftWords.map(w => w.word).join(' '), words: leftWords };
+        const rightSeg = { id: segs.length + 1, start: rightWords[0].start, end: seg.end, text: rightWords.map(w => w.word).join(' '), words: rightWords };
+        const next = [...segs.slice(0, segIdx), leftSeg, rightSeg, ...segs.slice(segIdx + 1)];
+        setSelectedWordLoc(null);
+        pushUndo(next);
+      };
+
+      const mergeSegmentWithNext = (segIdx) => {
+        const segs = activeCapProject?.transcript_json?.segments || [];
+        if (segIdx < 0 || segIdx >= segs.length - 1) return;
+        const a = segs[segIdx];
+        const b = segs[segIdx + 1];
+        const mergedWords = [...(a.words || []), ...(b.words || [])];
+        const merged = {
+          ...a,
+          end: Math.max(a.end, b.end),
+          text: `${a.text} ${b.text}`.trim(),
+          words: mergedWords
+        };
+        const next = [...segs.slice(0, segIdx), merged, ...segs.slice(segIdx + 2)];
+        pushUndo(next);
+      };
+
+      const exportProjectJson = () => {
+        if (!activeCapProject) return;
+        const payload = {
+          version: '2.0',
+          exportedAt: new Date().toISOString(),
+          title: activeCapProject.title,
+          caption_template: activeCapProject.caption_template,
+          custom_style: customStyle,
+          video_settings: videoSettings,
+          transcript: activeCapProject.transcript_json
+        };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${(activeCapProject.title || 'caption-project').replace(/[^a-z0-9_-]+/gi, '_')}.caption-project.json`;
+        a.click();
+        URL.revokeObjectURL(url);
       };
 
       // Video Controls
@@ -5500,23 +5753,15 @@
           );
         }
 
-        // Universal renderer for ALL 300 templates (Quill, Static, Glow, Roll, Podcast, Real Estate, Word Box, Hinglish, etc.)
-        const matchedTmpl = CAPTION_TEMPLATES.find(t => t.id === template);
+        // Universal renderer for ALL 300 templates + Personal Presets + Per-word styling
+        const matchedTmpl = CAPTION_TEMPLATES.find(t => t.id === template) || personalPresets.find(t => t.id === template);
         const tp = matchedTmpl?.preview || {};
-        const effectiveAnim = (s.motionPreset && s.motionPreset !== 'auto') ? s.motionPreset : (matchedTmpl?.anim || 'pop');
+        const effectiveAnim = (s.motionPreset && s.motionPreset !== 'auto') ? s.motionPreset : (matchedTmpl?.entryAnim || matchedTmpl?.anim || 'spring-pop');
         const effectiveUpper = s.uppercase || tp.uppercase;
         const effectiveItalic = s.italic || tp.italic;
         const glowStyle = (s.fxGlow > 0 || tp.glow) ? (tp.glow || `0 0 ${s.fxGlow * 2}px ${s.highlightColor}`) : '';
         const textShadowStyle = glowStyle ? `${glowStyle}, 0 2px 10px rgba(0,0,0,0.9)` : '0 2px 10px rgba(0,0,0,0.92)';
-        const animClass =
-          effectiveAnim === 'pop' ? 'animate-word-pop' :
-          effectiveAnim === 'roll' ? 'anim-cap-roll' :
-          effectiveAnim === 'bounce' ? 'anim-cap-bounce' :
-          effectiveAnim === 'slide-up' ? 'anim-cap-slide' :
-          effectiveAnim === 'blur-in' ? 'anim-cap-blur' :
-          effectiveAnim === 'glow' ? 'animate-pulse-glow' :
-          effectiveAnim === 'wave' ? 'anim-cap-wave' :
-          effectiveAnim === 'shake' ? 'anim-cap-shake' : '';
+        const animClass = getAnimClass(effectiveAnim);
 
         const segWords = (activeSeg.words && activeSeg.words.length > 0)
           ? activeSeg.words
@@ -5537,7 +5782,8 @@
           );
         }
 
-        const isWordBox = effectiveAnim === 'word-box' || (tp.boxBg && matchedTmpl?.category === 'Word Box');
+        const isWordBox = effectiveAnim === 'word-box' || matchedTmpl?.activeTreatment === 'word-box';
+        const hasBannerBg = !isWordBox && (tp.boxBg || (matchedTmpl?.bgOpacity > 0 && matchedTmpl?.bgColor));
         return (
           <div
             style={{
@@ -5545,24 +5791,28 @@
               textShadow: isWordBox ? 'none' : textShadowStyle,
               fontStyle: effectiveItalic ? 'italic' : 'normal',
               textTransform: effectiveUpper ? 'uppercase' : 'none',
-              backgroundColor: (!isWordBox && tp.boxBg) ? tp.boxBg : 'transparent',
+              backgroundColor: hasBannerBg ? (tp.boxBg || matchedTmpl.bgColor) : 'transparent',
+              borderRadius: matchedTmpl?.borderRadius ? `${matchedTmpl.borderRadius}px` : '10px',
               WebkitTextStroke: s.outlineWidth > 0 ? `${Math.min(2, s.outlineWidth * 0.5)}px ${s.outlineColor || '#000'}` : undefined
             }}
-            class={`px-4 py-2 rounded-xl ${tp.boxBg && !isWordBox ? 'backdrop-blur-sm border border-white/10 inline-block mx-auto' : ''}`}
+            class={`px-4 py-2 ${hasBannerBg ? 'backdrop-blur-sm border border-white/10 inline-block mx-auto' : ''}`}
           >
             {segWords.map((w, idx) => {
               const isWordActive = videoCurrentTime >= w.start && videoCurrentTime <= w.end;
-              const isKey = !isWordBox && (effectiveAnim === 'fade' || effectiveAnim === 'static' || effectiveAnim === 'blur-in') && (idx === segWords.length - 1 || w.word.length > 5);
-              const active = isWordActive || isKey;
+              const isKey = !isWordBox && (effectiveAnim === 'fade-in' || effectiveAnim === 'static' || effectiveAnim === 'blur-in') && (idx === segWords.length - 1 || w.word.length > 5);
+              const active = isWordActive || isKey || w.emphasis;
               return (
                 <span
                   key={idx}
                   class={`inline-block mx-1 transition-all duration-150 ${isWordActive ? animClass : ''}`}
                   style={{
-                    color: isWordBox && isWordActive ? (tp.accent === '#000000' ? '#000000' : '#FFFFFF') : (active ? (s.highlightColor || tp.accent || '#FFD700') : (s.color || tp.text || '#FFFFFF')),
+                    color: w.color ? w.color : (isWordBox && isWordActive ? (tp.accent === '#000000' ? '#000000' : '#FFFFFF') : (active ? (s.highlightColor || tp.accent || '#FFD700') : (s.color || tp.text || '#FFFFFF'))),
+                    fontWeight: w.bold ? '900' : undefined,
+                    fontStyle: w.italic ? 'italic' : undefined,
                     backgroundColor: (isWordBox && isWordActive) ? (s.highlightColor || tp.boxBg || '#FACC15') : 'transparent',
                     padding: (isWordBox && isWordActive) ? '2px 8px' : undefined,
                     borderRadius: (isWordBox && isWordActive) ? '8px' : undefined,
+                    borderBottom: (matchedTmpl?.activeTreatment === 'underline' && isWordActive) ? `3px solid ${s.highlightColor || '#FBBF24'}` : undefined,
                     transform: isWordActive && !animClass ? 'scale(1.08)' : undefined
                   }}
                 >
@@ -11507,6 +11757,58 @@
                                 </div>
                               </div>
                             </div>
+
+                            {/* Interactive Word-Level Caption Timeline */}
+                            <div class="pt-3 border-t border-slate-800 space-y-2">
+                              <div class="flex items-center justify-between text-[11px]">
+                                <span class="font-bold text-slate-300 uppercase tracking-wider">🎞️ Caption Timeline ({segments.length} blocks)</span>
+                                <div class="flex items-center gap-1.5">
+                                  <button type="button" onClick={() => setTimelineZoom(z => Math.max(0.5, +(z - 0.25).toFixed(2)))} class="px-1.5 py-0.5 bg-slate-800 hover:bg-slate-700 rounded text-slate-300 font-bold">-</button>
+                                  <span class="text-[10px] font-mono text-slate-400">{Math.round(timelineZoom * 100)}%</span>
+                                  <button type="button" onClick={() => setTimelineZoom(z => Math.min(4, +(z + 0.25).toFixed(2)))} class="px-1.5 py-0.5 bg-slate-800 hover:bg-slate-700 rounded text-slate-300 font-bold">+</button>
+                                </div>
+                              </div>
+                              <div
+                                class="relative h-14 bg-slate-950 border border-slate-800 rounded-lg overflow-x-auto custom-scrollbar select-none"
+                                onClick={(e) => {
+                                  const rect = e.currentTarget.getBoundingClientRect();
+                                  const totalW = Math.max(rect.width, (videoDuration || 30) * 32 * timelineZoom);
+                                  const clickX = e.clientX - rect.left + e.currentTarget.scrollLeft;
+                                  const targetSec = Math.max(0, Math.min(videoDuration || 30, (clickX / totalW) * (videoDuration || 30)));
+                                  seekTo(targetSec);
+                                }}
+                              >
+                                <div class="relative h-full" style={{ width: `${Math.max(100, Math.round(100 * timelineZoom))}%`, minWidth: '100%' }}>
+                                  {/* Playhead Needle */}
+                                  <div
+                                    class="absolute top-0 bottom-0 w-0.5 bg-rose-500 z-20 pointer-events-none"
+                                    style={{ left: `${videoDuration > 0 ? Math.min(100, (videoCurrentTime / videoDuration) * 100) : 0}%` }}
+                                  />
+                                  {/* Caption Blocks */}
+                                  {segments.map((seg, idx) => {
+                                    const dur = Math.max(1, videoDuration || 30);
+                                    const leftPct = Math.max(0, (seg.start / dur) * 100);
+                                    const widthPct = Math.max(1.5, ((seg.end - seg.start) / dur) * 100);
+                                    const isActive = videoCurrentTime >= seg.start && videoCurrentTime <= seg.end;
+                                    return (
+                                      <div
+                                        key={seg.id || idx}
+                                        onClick={(e) => { e.stopPropagation(); seekTo(seg.start); }}
+                                        title={`${seg.start.toFixed(1)}s - ${seg.end.toFixed(1)}s: ${seg.text}`}
+                                        class={`absolute top-2 bottom-2 rounded px-1.5 flex items-center text-[10px] font-semibold truncate cursor-pointer border transition ${
+                                          isActive
+                                            ? 'bg-indigo-600 text-white border-amber-400 z-10 shadow'
+                                            : 'bg-slate-800/90 text-slate-300 border-slate-700 hover:border-indigo-400'
+                                        }`}
+                                        style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                                      >
+                                        <span class="truncate">{seg.text}</span>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            </div>
                           </div>
 
                           {/* Video Trimming & Audio Track Controls */}
@@ -11637,14 +11939,14 @@
                                       ↪ Redo ({redoStack.length})
                                     </button>
                                   </div>
-                                  <div class="flex items-center space-x-3">
+                                  <div class="flex items-center space-x-2">
                                     <button
                                       onClick={handleAutoSplit}
                                       disabled={isAutoSplitting || segments.length === 0}
                                       class="text-amber-400 font-bold hover:underline disabled:opacity-30"
                                       title="Split long sentences into snappy 5-6 word cards for TikTok/Reels"
                                     >
-                                      {isAutoSplitting ? 'Splitting...' : '✂️ Auto-Split for Reels/Shorts'}
+                                      {isAutoSplitting ? 'Splitting...' : '✂️ Auto-Split'}
                                     </button>
                                     <button
                                       onClick={() => {
@@ -11652,7 +11954,12 @@
                                           id: segments.length + 1,
                                           start: videoCurrentTime,
                                           end: videoCurrentTime + 3,
-                                          text: 'New subtitle phrase'
+                                          text: 'New subtitle phrase',
+                                          words: [
+                                            { word: 'New', start: videoCurrentTime, end: videoCurrentTime + 1 },
+                                            { word: 'subtitle', start: videoCurrentTime + 1, end: videoCurrentTime + 2 },
+                                            { word: 'phrase', start: videoCurrentTime + 2, end: videoCurrentTime + 3 }
+                                          ]
                                         };
                                         pushUndo([...segments, newSeg]);
                                       }}
@@ -11662,6 +11969,51 @@
                                     </button>
                                   </div>
                                 </div>
+
+                                {/* Instant Caption Grouping Modes (Zero Re-Transcription!) */}
+                                <div class="flex items-center gap-1 flex-wrap pt-1">
+                                  <span class="text-[10px] text-slate-500 font-bold mr-1">Group:</span>
+                                  {[
+                                    { id: 'word-by-word', label: '1 Word' },
+                                    { id: 'two-words', label: '2 Words' },
+                                    { id: 'three-words', label: '3 Words' },
+                                    { id: 'four-words', label: '4 Words' },
+                                    { id: 'smart-phrase', label: 'Smart Phrase' },
+                                    { id: 'complete-sentence', label: 'Full Sentence' }
+                                  ].map(gm => (
+                                    <button
+                                      key={gm.id}
+                                      type="button"
+                                      onClick={() => applyGroupingMode(gm.id)}
+                                      disabled={segments.length === 0}
+                                      class={`px-2 py-0.5 rounded text-[10px] font-bold border transition ${
+                                        groupingMode === gm.id
+                                          ? 'bg-indigo-600 text-white border-indigo-400'
+                                          : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-slate-200'
+                                      }`}
+                                    >
+                                      {gm.label}
+                                    </button>
+                                  ))}
+                                </div>
+
+                                {/* Selected Word Inspector Bar */}
+                                {selectedWordLoc && segments[selectedWordLoc.segIdx]?.words?.[selectedWordLoc.wordIdx] && (() => {
+                                  const selW = segments[selectedWordLoc.segIdx].words[selectedWordLoc.wordIdx];
+                                  return (
+                                    <div class="p-2 rounded-lg bg-indigo-950/50 border border-indigo-700/60 flex flex-wrap items-center gap-1.5 text-[10px]">
+                                      <span class="font-bold text-indigo-300">Word: "{selW.word}"</span>
+                                      <button type="button" onClick={() => updateSelectedWord({ word: selW.word.toUpperCase() })} class="px-1.5 py-0.5 bg-slate-800 hover:bg-slate-700 rounded text-slate-200 font-bold">AA</button>
+                                      <button type="button" onClick={() => updateSelectedWord({ word: selW.word.toLowerCase() })} class="px-1.5 py-0.5 bg-slate-800 hover:bg-slate-700 rounded text-slate-200">aa</button>
+                                      <button type="button" onClick={() => updateSelectedWord({ bold: !selW.bold })} class={`px-1.5 py-0.5 rounded font-black ${selW.bold ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-300'}`}>B</button>
+                                      <button type="button" onClick={() => updateSelectedWord({ italic: !selW.italic })} class={`px-1.5 py-0.5 rounded italic ${selW.italic ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-300'}`}>I</button>
+                                      <button type="button" onClick={() => updateSelectedWord({ emphasis: !selW.emphasis })} class={`px-1.5 py-0.5 rounded font-bold ${selW.emphasis ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-300'}`}>✨</button>
+                                      <input type="color" value={selW.color || customStyle.highlightColor} onChange={(e) => updateSelectedWord({ color: e.target.value })} class="w-5 h-5 rounded cursor-pointer bg-transparent border-0" title="Per-word color" />
+                                      <button type="button" onClick={() => splitSegmentAtWord(selectedWordLoc.segIdx, selectedWordLoc.wordIdx)} class="px-1.5 py-0.5 bg-slate-800 hover:bg-indigo-600 rounded text-slate-200" title="Split caption here">✂️ Split</button>
+                                      <button type="button" onClick={() => setSelectedWordLoc(null)} class="ml-auto text-slate-400 hover:text-white">✕</button>
+                                    </div>
+                                  );
+                                })()}
                               </div>
 
                               {/* Segment List */}
@@ -11711,6 +12063,16 @@
                                         </div>
 
                                         <div class="flex items-center space-x-2" onClick={(e) => e.stopPropagation()}>
+                                          {idx < segments.length - 1 && (
+                                            <button
+                                              type="button"
+                                              onClick={() => mergeSegmentWithNext(idx)}
+                                              class="text-indigo-400 hover:underline"
+                                              title="Merge with next caption"
+                                            >
+                                              Merge ↓
+                                            </button>
+                                          )}
                                           <button
                                             onClick={() => {
                                               const updated = segments.filter((_, i) => i !== idx);
@@ -11774,17 +12136,22 @@
                                             return (
                                               <button
                                                 key={wIdx}
-                                                onClick={() => seekTo(w.start)}
+                                                onClick={() => {
+                                                  seekTo(w.start);
+                                                  setSelectedWordLoc({ segIdx: idx, wordIdx: wIdx });
+                                                }}
                                                 onDoubleClick={(e) => {
                                                   e.stopPropagation();
                                                   setEditingWordKey(wKey);
                                                   setEditingWordVal(w.word);
                                                 }}
-                                                title="Click to seek • Double-click to edit word"
+                                                title="Click to select & seek • Double-click to edit spelling"
                                                 class={`px-1.5 py-0.5 rounded text-[10px] font-mono transition ${
-                                                  isWordActive
-                                                    ? 'bg-yellow-400 text-black font-bold'
-                                                    : 'bg-slate-900 text-slate-300 hover:bg-indigo-900/60 hover:text-white border border-slate-800'
+                                                  (selectedWordLoc?.segIdx === idx && selectedWordLoc?.wordIdx === wIdx)
+                                                    ? 'bg-indigo-600 text-white ring-1 ring-amber-400 font-bold'
+                                                    : isWordActive
+                                                      ? 'bg-yellow-400 text-black font-bold'
+                                                      : 'bg-slate-900 text-slate-300 hover:bg-indigo-900/60 hover:text-white border border-slate-800'
                                                 }`}
                                               >
                                                 {w.word}
@@ -11882,20 +12249,32 @@
                           {/* SUBTAB 2: 300+ CAPTION TEMPLATES GALLERY (Screenshot-matched!) */}
                           {capStudioTab === 'templates' && (
                             <div class="bg-slate-950 border border-slate-800 rounded-xl p-4 flex-1 flex flex-col space-y-3 max-h-[640px] overflow-hidden">
-                              {/* Header + Generate Random Button */}
-                              <div class="flex items-center justify-between gap-2">
+                              {/* Header + Generate Random + View Mode */}
+                              <div class="flex items-center justify-between gap-2 flex-wrap">
                                 <div>
-                                  <h3 class="text-xs font-black uppercase tracking-wider text-slate-200">Caption Templates</h3>
-                                  <p class="text-[10px] text-slate-400">{CAPTION_TEMPLATES.length} animated styles • Podcast, Real Estate, Hinglish & Viral</p>
+                                  <h3 class="text-xs font-black uppercase tracking-wider text-slate-200">300 Animated Caption Styles</h3>
+                                  <p class="text-[10px] text-slate-400">15 categories × 20 presets • Hover any card to preview animation</p>
                                 </div>
                                 <div class="flex items-center gap-1.5">
                                   <button
                                     type="button"
-                                    onClick={() => setCapPreviewSample(s => s === 'MAKE IT LOOK' ? 'YEH DEKHO BRO' : 'MAKE IT LOOK')}
+                                    onClick={() => setCapPreviewSample(s =>
+                                      s.includes('Aaj') ? 'आज मैं आपको एक महत्वपूर्ण बात बताऊंगा।' :
+                                      s.includes('आज') ? 'MAKE IT LOOK' :
+                                      'Aaj main aapko ek amazing trick batane wala hoon.'
+                                    )}
                                     class="px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-[10px] font-bold text-slate-300 hover:text-white"
-                                    title="Switch preview text between English and Hinglish"
+                                    title="Cycle sample text (Hinglish / Hindi Devanagari / English)"
                                   >
-                                    {capPreviewSample === 'MAKE IT LOOK' ? '🇮🇳 Hinglish' : '🇺🇸 English'}
+                                    {capPreviewSample.includes('Aaj') ? '🇮🇳 Hinglish' : capPreviewSample.includes('आज') ? 'अ हिन्दी' : '🇺🇸 English'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setGalleryViewMode(m => m === 'grid' ? 'compact' : m === 'compact' ? 'list' : 'grid')}
+                                    class="px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-[10px] font-bold text-slate-300 hover:text-white"
+                                    title="Switch Grid / Compact / List view"
+                                  >
+                                    {galleryViewMode === 'grid' ? '⊞ Grid' : galleryViewMode === 'compact' ? '⊟ Compact' : '☰ List'}
                                   </button>
                                   <button
                                     type="button"
@@ -11904,11 +12283,36 @@
                                       const pick = pool[Math.floor(Math.random() * pool.length)];
                                       if (pick) applyCaptionTemplate(pick);
                                     }}
-                                    class="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-200 text-slate-950 text-[11px] font-black shadow flex items-center gap-1 cursor-pointer"
+                                    class="px-3 py-1 rounded-lg bg-white hover:bg-slate-200 text-slate-950 text-[11px] font-black shadow flex items-center gap-1 cursor-pointer"
                                   >
-                                    <span>🔀 Generate</span>
+                                    <span>🔀 Random</span>
                                   </button>
                                 </div>
+                              </div>
+
+                              {/* Collection Filter Bar: All, Trending, Recommended, Favorites, Recent, My Presets */}
+                              <div class="flex items-center gap-1 flex-wrap">
+                                {[
+                                  { id: 'all', label: `All (${CAPTION_TEMPLATES.length})` },
+                                  { id: 'trending', label: '🔥 Trending' },
+                                  { id: 'recommended', label: '⭐ Recommended' },
+                                  { id: 'favorites', label: `❤️ Favorites (${favoriteTemplates.length})` },
+                                  { id: 'recent', label: `🕒 Recent (${recentTemplates.length})` },
+                                  { id: 'mine', label: `💎 My Presets (${personalPresets.length})` }
+                                ].map(col => (
+                                  <button
+                                    key={col.id}
+                                    type="button"
+                                    onClick={() => { setGalleryCollection(col.id); setGalleryLimit(60); }}
+                                    class={`px-2 py-0.5 rounded-md text-[10px] font-bold border transition cursor-pointer ${
+                                      galleryCollection === col.id
+                                        ? 'bg-indigo-600 text-white border-indigo-400'
+                                        : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-slate-200'
+                                    }`}
+                                  >
+                                    {col.label}
+                                  </button>
+                                ))}
                               </div>
 
                               {/* Search Bar */}
@@ -11916,20 +12320,20 @@
                                 <input
                                   type="text"
                                   value={capTemplateSearch}
-                                  onChange={(e) => setCapTemplateSearch(e.target.value)}
-                                  placeholder={`Search ${CAPTION_TEMPLATES.length} templates by name, vibe or use-case...`}
-                                  class="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                  onChange={(e) => { setCapTemplateSearch(e.target.value); setGalleryLimit(60); }}
+                                  placeholder={`Search ${CAPTION_TEMPLATES.length} templates by name, category or effect...`}
+                                  class="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
                                 />
                               </div>
 
                               {/* Category Pills */}
-                              <div class="flex flex-wrap gap-1.5 pb-1">
+                              <div class="flex gap-1.5 pb-1 overflow-x-auto custom-scrollbar">
                                 {CAPTION_TEMPLATE_CATEGORIES.map(cat => (
                                   <button
                                     key={cat}
                                     type="button"
-                                    onClick={() => setCapTemplateCategory(cat)}
-                                    class={`px-2.5 py-1 rounded-full text-[10px] font-bold border transition cursor-pointer ${
+                                    onClick={() => { setCapTemplateCategory(cat); setGalleryCollection('all'); setGalleryLimit(60); }}
+                                    class={`px-2.5 py-1 rounded-full text-[10px] font-bold border whitespace-nowrap transition cursor-pointer ${
                                       capTemplateCategory === cat
                                         ? 'bg-white text-slate-950 border-white shadow-sm'
                                         : 'bg-slate-900 text-slate-300 border-slate-800 hover:border-slate-600'
@@ -11940,25 +12344,44 @@
                                 ))}
                               </div>
 
-                              {/* 2-Column Visual Template Cards Grid */}
+                              {/* Lazy-Animated Visual Template Cards Grid */}
                               {(() => {
                                 const q = (capTemplateSearch || '').trim().toLowerCase();
-                                const filtered = CAPTION_TEMPLATES.filter(t => {
-                                  const matchCat = capTemplateCategory === 'All' || t.category === capTemplateCategory || (t.tags || []).includes(capTemplateCategory.toLowerCase());
-                                  const matchQ = !q || t.name.toLowerCase().includes(q) || t.category.toLowerCase().includes(q) || (t.desc || '').toLowerCase().includes(q) || (t.tags || []).some(tg => tg.includes(q));
+                                const sourcePool = galleryCollection === 'mine' ? personalPresets : CAPTION_TEMPLATES;
+                                const filtered = sourcePool.filter(t => {
+                                  if (galleryCollection === 'trending' && !t.trending) return false;
+                                  if (galleryCollection === 'recommended' && !t.recommended) return false;
+                                  if (galleryCollection === 'favorites' && !favoriteTemplates.includes(t.id)) return false;
+                                  if (galleryCollection === 'recent' && !recentTemplates.includes(t.id)) return false;
+                                  const matchCat = capTemplateCategory === 'All' || t.category === capTemplateCategory;
+                                  const matchQ = !q || t.name.toLowerCase().includes(q) || t.category.toLowerCase().includes(q) || (t.desc || '').toLowerCase().includes(q) || String(t.num || '').includes(q);
                                   return matchCat && matchQ;
                                 });
-                                const sampleWords = capPreviewSample.split(' ');
+                                const visibleList = filtered.slice(0, galleryLimit);
+                                const sampleWords = capPreviewSample.split(' ').slice(0, 6);
                                 return (
                                   <div class="flex-1 overflow-y-auto custom-scrollbar pr-1 space-y-2">
-                                    <div class="text-[10px] text-slate-500 font-semibold">{filtered.length} styles</div>
-                                    <div class="grid grid-cols-2 gap-2.5">
-                                      {filtered.map((tmpl) => {
+                                    <div class="flex items-center justify-between text-[10px] text-slate-500 font-semibold">
+                                      <span>Showing {visibleList.length} of {filtered.length} styles</span>
+                                      {filtered.length > visibleList.length && (
+                                        <button type="button" onClick={() => setGalleryLimit(filtered.length)} class="text-indigo-400 hover:underline">Show All {filtered.length}</button>
+                                      )}
+                                    </div>
+                                    <div class={
+                                      galleryViewMode === 'list' ? 'grid grid-cols-1 gap-2' :
+                                      galleryViewMode === 'compact' ? 'grid grid-cols-3 gap-2' : 'grid grid-cols-2 gap-2.5'
+                                    }>
+                                      {visibleList.map((tmpl) => {
                                         const isActive = activeCapProject?.caption_template === tmpl.id;
+                                        const isFav = favoriteTemplates.includes(tmpl.id);
+                                        const shouldAnim = hoveredTemplateId === tmpl.id || isActive;
                                         const pv = tmpl.preview || {};
+                                        const cardAnimClass = shouldAnim ? getAnimClass(tmpl.entryAnim || tmpl.anim) : '';
                                         return (
                                           <div
                                             key={tmpl.id}
+                                            onMouseEnter={() => setHoveredTemplateId(tmpl.id)}
+                                            onMouseLeave={() => setHoveredTemplateId(null)}
                                             onClick={() => applyCaptionTemplate(tmpl)}
                                             class={`rounded-xl border overflow-hidden cursor-pointer transition group ${
                                               isActive
@@ -11966,35 +12389,44 @@
                                                 : 'border-slate-800 bg-slate-900/70 hover:border-slate-600'
                                             }`}
                                           >
-                                            {/* Dark Preview Stage */}
+                                            {/* Dark Preview Stage (Animates on hover/active for 60fps performance) */}
                                             <div
-                                              class="h-20 flex items-center justify-center px-2 text-center select-none overflow-hidden"
-                                              style={{ background: pv.bg || '#111116' }}
+                                              class={`${galleryViewMode === 'compact' ? 'h-14' : 'h-20'} flex items-center justify-center px-2 text-center select-none overflow-hidden relative`}
+                                              style={{ background: pv.bg || '#0c0c12' }}
                                             >
+                                              <span class="absolute top-1 left-1.5 text-[8px] font-mono text-slate-600">#{tmpl.num}</span>
+                                              <button
+                                                type="button"
+                                                onClick={(e) => { e.stopPropagation(); toggleFavoriteTemplate(tmpl.id); }}
+                                                class={`absolute top-1 right-1.5 text-[11px] transition cursor-pointer ${isFav ? 'text-rose-500 scale-110' : 'text-slate-600 hover:text-rose-400'}`}
+                                                title={isFav ? 'Remove from Favorites' : 'Add to Favorites'}
+                                              >
+                                                {isFav ? '❤️' : '🤍'}
+                                              </button>
                                               <div
-                                                class="leading-tight transition-transform duration-200 group-hover:scale-105"
+                                                class={`leading-tight ${cardAnimClass}`}
                                                 style={{
                                                   fontFamily: tmpl.font || 'Inter',
                                                   fontWeight: pv.weight || '700',
                                                   fontStyle: pv.italic ? 'italic' : 'normal',
                                                   textTransform: pv.uppercase ? 'uppercase' : 'none',
-                                                  fontSize: '13px',
+                                                  fontSize: galleryViewMode === 'compact' ? '10px' : '12px',
                                                   color: pv.text || '#FFFFFF',
                                                   textShadow: pv.glow || '0 2px 6px rgba(0,0,0,0.85)',
-                                                  WebkitTextStroke: pv.stroke ? '0.6px #000' : undefined
+                                                  WebkitTextStroke: pv.stroke ? '0.5px #000' : undefined
                                                 }}
                                               >
                                                 {sampleWords.map((w, wI) => {
-                                                  const isAccent = wI === sampleWords.length - 1;
+                                                  const isAccent = wI === Math.min(2, sampleWords.length - 1);
                                                   return (
                                                     <span
                                                       key={wI}
                                                       class="inline-block mx-0.5"
                                                       style={{
                                                         color: isAccent ? (pv.accent || '#FBBF24') : (pv.text || '#FFFFFF'),
-                                                        backgroundColor: (isAccent && pv.boxBg && tmpl.anim === 'word-box') ? pv.boxBg : 'transparent',
-                                                        padding: (isAccent && pv.boxBg && tmpl.anim === 'word-box') ? '1px 5px' : undefined,
-                                                        borderRadius: (isAccent && pv.boxBg && tmpl.anim === 'word-box') ? '4px' : undefined
+                                                        backgroundColor: (isAccent && pv.boxBg && tmpl.activeTreatment === 'word-box') ? pv.boxBg : 'transparent',
+                                                        padding: (isAccent && pv.boxBg && tmpl.activeTreatment === 'word-box') ? '1px 4px' : undefined,
+                                                        borderRadius: (isAccent && pv.boxBg && tmpl.activeTreatment === 'word-box') ? '4px' : undefined
                                                       }}
                                                     >
                                                       {w}
@@ -12004,13 +12436,15 @@
                                               </div>
                                             </div>
 
-                                            {/* Footer: Template Name + Swatches */}
-                                            <div class="p-2 bg-slate-950/90 border-t border-slate-800/80 flex flex-col items-center gap-1.5">
+                                            {/* Footer: Template Name + Category + Swatches */}
+                                            <div class="p-2 bg-slate-950/90 border-t border-slate-800/80 flex flex-col items-center gap-1">
                                               <div class="flex items-center justify-between w-full gap-1">
                                                 <span class="text-[11px] font-bold text-slate-200 truncate">{tmpl.name}</span>
-                                                <span class="text-[9px] text-slate-500 shrink-0">{tmpl.category}</span>
+                                                <span class={`text-[9px] px-1.5 py-0.5 rounded font-bold shrink-0 ${isActive ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-400'}`}>
+                                                  {isActive ? 'Active' : 'Apply'}
+                                                </span>
                                               </div>
-                                              {tmpl.swatches && tmpl.swatches.length > 0 && (
+                                              {galleryViewMode !== 'compact' && tmpl.swatches && tmpl.swatches.length > 0 && (
                                                 <div class="flex items-center justify-center gap-1.5" onClick={(e) => e.stopPropagation()}>
                                                   {tmpl.swatches.map((sw, sIdx) => (
                                                     <button
@@ -12029,6 +12463,15 @@
                                         );
                                       })}
                                     </div>
+                                    {filtered.length > visibleList.length && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setGalleryLimit(l => l + 60)}
+                                        class="w-full py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-indigo-300"
+                                      >
+                                        Load More Styles ({filtered.length - visibleList.length} remaining)
+                                      </button>
+                                    )}
                                   </div>
                                 );
                               })()}
@@ -12215,6 +12658,23 @@
                                       class="w-full h-8 bg-slate-950 border border-slate-800 rounded cursor-pointer"
                                     />
                                   </div>
+                                </div>
+
+                                <div class="flex items-center gap-2 pt-1">
+                                  <button
+                                    type="button"
+                                    onClick={savePersonalPreset}
+                                    class="flex-1 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow transition cursor-pointer"
+                                  >
+                                    💾 Save as Personal Preset
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={resetToPreset}
+                                    class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs transition cursor-pointer"
+                                  >
+                                    ↺ Reset to Preset
+                                  </button>
                                 </div>
 
                                 <div class="p-3 bg-slate-950 rounded-lg border border-slate-800 text-[11px] text-slate-400 space-y-1">
@@ -12415,6 +12875,20 @@
                                       >
                                         Download MP4
                                       </a>
+                                      <a
+                                        href={`/api/caption-studio/projects/${activeCapProject?.id}/export-captions/srt`}
+                                        download
+                                        class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-emerald-300 rounded-lg font-bold text-xs border border-slate-700"
+                                      >
+                                        ⬇️ captions.srt
+                                      </a>
+                                      <button
+                                        type="button"
+                                        onClick={exportProjectJson}
+                                        class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-indigo-300 rounded-lg font-bold text-xs border border-slate-700 cursor-pointer"
+                                      >
+                                        📦 caption-project.json
+                                      </button>
                                     </div>
                                   </div>
                                 )}
