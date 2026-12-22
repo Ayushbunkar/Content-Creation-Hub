@@ -4907,25 +4907,23 @@
               }
             } else if (msg.type === 'CAPTION_STUDIO_UPDATE') {
               fetchCaptionProjects();
-              if (activeCapProject && activeCapProject.id === msg.data.projectId) {
-                if (msg.data.status === 'transcribing') {
-                  setIsTranscribing(true);
-                  setTranscribeProgress(msg.data.progress || 50);
-                } else if (msg.data.status === 'ready') {
-                  setIsTranscribing(false);
-                  setTranscribeProgress(100);
-                  // Refresh active project data
-                  fetch(`/api/caption-studio/projects/${activeCapProject.id}`)
+              if (msg.data?.status === 'ready' || msg.data?.status === 'failed') {
+                setIsTranscribing(false);
+                setTranscribeProgress(100);
+                if (msg.data.projectId) {
+                  fetch(`/api/caption-studio/projects/${msg.data.projectId}`)
                     .then(r => r.json())
-                    .then(p => selectCaptionProject(p));
-                } else if (msg.data.status === 'exporting') {
-                  setIsExporting(true);
-                  setExportProgress(msg.data.progress || 50);
-                } else if (msg.data.status === 'completed') {
-                  setIsExporting(false);
-                  setExportProgress(100);
-                  if (msg.data.videoUrl) setExportedVideoUrl(msg.data.videoUrl);
+                    .then(p => setActiveCapProject(prev => (prev && prev.id === p.id) ? p : prev))
+                    .catch(() => {});
                 }
+              } else if (msg.data?.status === 'completed') {
+                setIsExporting(false);
+                setExportProgress(100);
+                if (msg.data.videoUrl) setExportedVideoUrl(msg.data.videoUrl);
+              } else if (msg.data?.status === 'transcribing') {
+                setTranscribeProgress(msg.data.progress || 50);
+              } else if (msg.data?.status === 'exporting') {
+                setExportProgress(msg.data.progress || 50);
               }
             } else if (msg.type === 'REEL_STUDIO_UPDATE') {
               fetchReelProjects();
@@ -11820,12 +11818,12 @@
                             onClick={() => triggerTranscription()}
                             disabled={isTranscribing}
                             class={`px-4 py-2 rounded-xl font-bold text-xs text-white shadow-lg transition flex items-center space-x-1.5 ${
-                              isTranscribing
+                              (isTranscribing && activeCapProject.status !== 'ready' && activeCapProject.status !== 'failed')
                                 ? 'bg-amber-600 animate-pulse shadow-amber-600/30 cursor-not-allowed'
                                 : 'bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 shadow-emerald-600/30 active:scale-95'
                             }`}
                           >
-                            <span>{isTranscribing ? `⏳ Transcribing (${transcribeProgress}%)` : (activeCapProject.transcript_json ? '🔄 Re-Transcribe' : '🎙️ Transcribe Audio')}</span>
+                            <span>{(isTranscribing && activeCapProject.status !== 'ready' && activeCapProject.status !== 'failed') ? `⏳ Transcribing (${transcribeProgress}%)` : (activeCapProject.transcript_json ? '🔄 Re-Transcribe' : '🎙️ Transcribe Audio')}</span>
                           </button>
                         </div>
 
