@@ -186,7 +186,55 @@ export function detectHinglishPunctuation(text: string): string {
 
 export function normalizeHinglishText(text: string, customDict: CustomDictEntry[] = []): string {
   if (!text) return '';
-  let out = text.trim();
+  let out = text
+    .replace(/(^|\s)-+/g, '$1')   // strip stray leading hyphens like "-likh"
+    .replace(/-+(?=\s|$)/g, '')    // strip stray trailing hyphens
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  // Contextual Hinglish broken-word & phonetic ASR repair (completes half-words & fixes coding/Hinglish garbles)
+  const contextualRepairs: Array<[RegExp, string]> = [
+    [/\b(likh)\s+(wa|va)\b/gi, 'likhwa'],
+    [/\b(kara|kar)\s+(wana|vana)\b/gi, 'karwana'],
+    [/\b(bata)\s+(unga|unga)\b/gi, 'bataunga'],
+    [/\b(dikha)\s+(unga|yega)\b/gi, 'dikhaunga'],
+    [/\b(samajh|samjha)\s+(ta|te|ti)\b/gi, '$1$2'],
+    [/\bai\s+se\s+the\s+code\s+sub\b/gi, 'AI se toh code sab'],
+    [/\bsake\s+hai\b/gi, 'sakte hain'],
+    [/\bik\s*suals?\s*kaira\b/gi, 'ye actual skill hai'],
+    [/\bish?tekni\s+ko\s+na\b/gi, 'is technique ko na'],
+    [/\bkairata\b/gi, 'kehte hain'],
+    [/\badi\s+ko\s+iss?ko\b/gi, 'ab dekho isko'],
+    [/\bba\s+simbal\s+washa\s+na\s+samjata\b/gi, 'main simple bhasha me samjhata hoon'],
+    [/\btu\s+mne\b|\btu\s+nne\b/gi, 'tumne'],
+    [/\bpron\s*dia\b|\bprondia\b|\bpram\s*diya\b/gi, 'prompt diya'],
+    [/\blogis\s+system\b/gi, 'login system'],
+    [/\bdifference\s+di\s+ka\b/gi, 'difference dekho'],
+    [/\blik\s+biya\b|\blig\s+dia\b/gi, 'likh diya'],
+    [/\bbhaiyik\s+mi\s+ko\b|\bbhaeeek\s+met\s+ko\b/gi, 'bhai mere ko'],
+    [/\bbanala\b|\bbanalo\b/gi, 'bana lo'],
+    [/\bbet\s+loop\b/gi, 'but Loop'],
+    [/\bke\s+agar\s+ta\s+hai\b/gi, 'kya karta hai'],
+    [/\buroko\b/gi, 'usko'],
+    [/\bkairaka\s+na\b/gi, 'karke na'],
+    [/\bjai\s+sa\s+ki\b/gi, 'jaise ki'],
+    [/\buna\s+core\b/gi, 'apna code'],
+    [/\biras\b/gi, 'errors'],
+    [/\bidentifay\b/gi, 'identify'],
+    [/\bfehe\s+test\b/gi, 'failed test'],
+    [/\bfixed\s+karo\b/gi, 'fix karo'],
+    [/\bdobara\s+testing\s+run\s+karo\b/gi, 'dobara test run karo'],
+    [/\blagla\s+simply\b/gi, 'matlab simply'],
+    [/\baise\s+fcode\b|\baic\s+code\b/gi, 'AI sirf code'],
+    [/\bne\s+karega\b/gi, 'nahi karega'],
+    [/\bpromsit\b/gi, 'prompt likhna'],
+    [/\bdmm\b|\bdma\b/gi, 'DM'],
+    [/\bdirectly\s+message\b/gi, 'direct message'],
+    [/\bfollow\s+up\s+or\s+not\b/gi, 'follow karna mat bhoolna']
+  ];
+  for (const [rx, rep] of contextualRepairs) {
+    out = out.replace(rx, rep);
+  }
 
   // Apply multi-word custom dictionary & canonical tech phrases first
   for (const d of customDict) {
@@ -315,6 +363,30 @@ export function applyFillerCleanup(segments: any[], mode: FillerCleanupMode): an
     .filter(s => s.text && s.text.length > 0);
 }
 
+function mergeBrokenSubwordSegments(segments: any[]): any[] {
+  if (!Array.isArray(segments) || segments.length === 0) return [];
+  const merged: any[] = [];
+  const FRAGMENT_NEXT = /^[-]|^(wana|vana|wa|va|unga|ta|te|ti|karo|hai|hain|ki|ko)\.?$/i;
+  for (let i = 0; i < segments.length; i++) {
+    const cur = { ...segments[i] };
+    const curText = String(cur.text || '').trim();
+    const prev = merged[merged.length - 1];
+    if (prev && (FRAGMENT_NEXT.test(curText) || /-$/.test(String(prev.text || '').trim()))) {
+      const prevClean = String(prev.text || '').trim().replace(/[.!?,-]+$/, '');
+      const curClean = curText.replace(/^-+/, '');
+      const joiner = (/^(wana|vana|wa|va|unga)$/i.test(curClean) || /-$/.test(String(prev.text || ''))) ? '' : ' ';
+      prev.text = `${prevClean}${joiner}${curClean}`.trim();
+      prev.end = Math.max(prev.end || 0, cur.end || 0);
+      if (Array.isArray(prev.words) || Array.isArray(cur.words)) {
+        prev.words = [...(prev.words || []), ...(cur.words || [])];
+      }
+    } else {
+      merged.push(cur);
+    }
+  }
+  return merged.map((s, idx) => ({ ...s, id: idx + 1 }));
+}
+
 export function transformTranscriptLanguage(
   transcriptJson: any,
   targetMode: CaptionLanguageMode,
@@ -322,10 +394,11 @@ export function transformTranscriptLanguage(
 ): any {
   if (!transcriptJson) return transcriptJson;
   const customDict = loadCustomDictionary();
-  const baseSegments = Array.isArray(transcriptJson.original_segments) && transcriptJson.original_segments.length > 0
+  const rawBase = Array.isArray(transcriptJson.original_segments) && transcriptJson.original_segments.length > 0
     ? transcriptJson.original_segments
     : (transcriptJson.segments || []);
 
+  const baseSegments = mergeBrokenSubwordSegments(rawBase);
   const cleaned = applyFillerCleanup(baseSegments, options.fillerMode || 'preserve');
 
   const transformedSegments = cleaned.map((seg: any) => {
@@ -344,23 +417,25 @@ export function transformTranscriptLanguage(
       finalText = options.bilingualLayout === 'alternating' ? `${hinglishText} / ${en}` : `${hinglishText}\n${en}`;
     }
 
-    const baseWords = Array.isArray(seg.words) ? seg.words : [];
-    const updatedWords = baseWords.map((w: any) => {
-      let wText = normalizeHinglishWord(String(w.word || ''), customDict);
-      if (targetMode === 'hi') wText = transliterateRomanToDevanagari(wText);
-      return { ...w, word: wText };
+    const dur = Math.max(0.2, (seg.end || 0) - (seg.start || 0));
+    const finalTokens = finalText.split(/\s+/).filter(Boolean);
+    const step = dur / Math.max(1, finalTokens.length);
+    const origWords = Array.isArray(seg.words) ? seg.words : [];
+
+    const rebuiltWords = finalTokens.map((w, idx) => {
+      const orig = origWords[idx];
+      return {
+        word: w,
+        start: orig && finalTokens.length === origWords.length ? orig.start : +((seg.start || 0) + idx * step).toFixed(2),
+        end: orig && finalTokens.length === origWords.length ? orig.end : +((seg.start || 0) + (idx + 1) * step).toFixed(2),
+        probability: orig?.probability ?? 0.95
+      };
     });
 
     return {
       ...seg,
       text: finalText,
-      words: (targetMode === 'en_translate' || targetMode === 'bilingual')
-        ? finalText.split(/\s+/).filter(Boolean).map((w, idx, arr) => {
-            const dur = Math.max(0.2, (seg.end || 0) - (seg.start || 0));
-            const step = dur / Math.max(1, arr.length);
-            return { word: w, start: +(seg.start + idx * step).toFixed(2), end: +(seg.start + (idx + 1) * step).toFixed(2), probability: 0.99 };
-          })
-        : updatedWords
+      words: rebuiltWords
     };
   });
 

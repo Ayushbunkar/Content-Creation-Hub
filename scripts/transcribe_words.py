@@ -367,15 +367,26 @@ def main():
             words_out = []
             if hasattr(seg, "words") and seg.words:
                 for w in seg.words:
-                    word_str = w.word.strip()
+                    raw_tok = w.word or ""
+                    # Whisper BPE tokens without a leading space (or starting with '-') belong to the previous word!
+                    is_continuation = (len(words_out) > 0) and (
+                        (len(raw_tok) > 0 and not raw_tok[0].isspace() and not re.match(r'^[,.;:!?।]+$', raw_tok))
+                        or raw_tok.strip().startswith('-')
+                    )
+                    word_str = raw_tok.strip().lstrip('-')
                     if auto_hinglish:
                         word_str = normalize_hinglish_word(to_roman_hinglish(word_str))
-                    words_out.append({
-                        "word": word_str,
-                        "start": round(w.start, 3),
-                        "end": round(w.end, 3),
-                        "probability": round(w.probability, 3)
-                    })
+                    if is_continuation and word_str:
+                        words_out[-1]["word"] = (words_out[-1]["word"].rstrip('-') + word_str)
+                        words_out[-1]["end"] = round(w.end, 3)
+                        words_out[-1]["probability"] = round(min(words_out[-1]["probability"], w.probability), 3)
+                    elif word_str:
+                        words_out.append({
+                            "word": word_str,
+                            "start": round(w.start, 3),
+                            "end": round(w.end, 3),
+                            "probability": round(w.probability, 3)
+                        })
             else:
                 raw_words = seg.text.strip().split()
                 w_dur = (seg.end - seg.start) / max(1, len(raw_words))
