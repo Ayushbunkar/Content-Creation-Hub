@@ -2204,6 +2204,8 @@
 
       // Video Player & Preview State
       const videoRef = useRef(null);
+      const capViewportRef = useRef(null);
+      const [isDraggingCaption, setIsDraggingCaption] = useState(false);
       const [videoCurrentTime, setVideoCurrentTime] = useState(0);
       const [videoDuration, setVideoDuration] = useState(0);
       const [isPlaying, setIsPlaying] = useState(false);
@@ -2261,7 +2263,9 @@
         underlineStyle: 'auto',
         underlineColor: '',
         underlineThickness: 3,
-        underlineGap: -3
+        underlineGap: -3,
+        posY: 78,
+        posX: 50
       });
 
       // Video Settings (Trim & Audio)
@@ -5642,11 +5646,8 @@
           color: s.color,
           letterSpacing: `${s.letterSpacing}px`,
           lineHeight: s.lineHeight,
-          textAlign: s.alignment,
-          marginBottom: `${Math.min(90, Math.round(s.verticalOffset * 0.35))}px`,
-          maxWidth: '92%',
-          marginLeft: 'auto',
-          marginRight: 'auto'
+          textAlign: s.alignment || 'center',
+          width: '100%'
         };
 
         if (template === 'minimal-white') {
@@ -11922,7 +11923,27 @@
                             {/* Video Viewport Container with Dynamic Aspect Framing (True 9:16 frame, no sidebars) */}
                             <div class="w-full bg-slate-950/60 rounded-xl p-2 flex items-center justify-center">
                               <div
-                                class="relative mx-auto bg-black rounded-2xl overflow-hidden border-2 border-indigo-500/40 shadow-2xl flex items-center justify-center transition-all duration-300"
+                                ref={capViewportRef}
+                                onMouseMove={(e) => {
+                                  if (!isDraggingCaption || !capViewportRef.current) return;
+                                  const rect = capViewportRef.current.getBoundingClientRect();
+                                  const nx = Math.max(15, Math.min(85, Math.round(((e.clientX - rect.left) / rect.width) * 100)));
+                                  const ny = Math.max(8, Math.min(92, Math.round(((e.clientY - rect.top) / rect.height) * 100)));
+                                  setCustomStyle(prev => ({ ...prev, posX: nx, posY: ny }));
+                                }}
+                                onMouseUp={() => {
+                                  if (isDraggingCaption) {
+                                    setIsDraggingCaption(false);
+                                    saveProjectChanges(null, null, customStyle);
+                                  }
+                                }}
+                                onMouseLeave={() => {
+                                  if (isDraggingCaption) {
+                                    setIsDraggingCaption(false);
+                                    saveProjectChanges(null, null, customStyle);
+                                  }
+                                }}
+                                class="relative mx-auto bg-black rounded-2xl overflow-hidden border-2 border-indigo-500/40 shadow-2xl flex items-center justify-center transition-all duration-300 select-none"
                                 style={{
                                   width: aspectRatioPreview === '16:9' ? '100%' : 'auto',
                                   height: aspectRatioPreview === '16:9' ? 'auto' : '500px',
@@ -11964,10 +11985,74 @@
                                   onEnded={() => setPreviewingBgmId(null)}
                                 />
 
-                                {/* OVERLAY RENDERER */}
-                                <div class="absolute inset-0 pointer-events-none flex flex-col justify-end p-3">
+                                {/* DRAGGABLE OVERLAY RENDERER (Grab with mouse to move up/down/anywhere!) */}
+                                <div
+                                  onMouseDown={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    setIsDraggingCaption(true);
+                                  }}
+                                  style={{
+                                    position: 'absolute',
+                                    left: `${customStyle.posX ?? 50}%`,
+                                    top: `${customStyle.posY ?? 78}%`,
+                                    transform: 'translate(-50%, -50%)',
+                                    width: '92%',
+                                    zIndex: 25
+                                  }}
+                                  class={`group cursor-grab active:cursor-grabbing pointer-events-auto rounded-lg transition-shadow ${isDraggingCaption ? 'ring-2 ring-amber-400 bg-black/30' : 'hover:ring-1 hover:ring-indigo-400/60'}`}
+                                  title="✋ Drag with mouse to move caption Up/Down/Anywhere"
+                                >
+                                  <div class="opacity-0 group-hover:opacity-100 transition-opacity absolute -top-5 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-slate-950/90 border border-indigo-500/50 text-[9px] font-bold text-amber-300 whitespace-nowrap pointer-events-none shadow">
+                                    ✋ Drag (Y: {customStyle.posY ?? 78}%)
+                                  </div>
                                   {renderLiveOverlay()}
                                 </div>
+                              </div>
+                            </div>
+
+                            {/* Quick Caption Position Controls (Upar / Neeche / Center / Fine Slider) */}
+                            <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-950/80 border border-slate-800 rounded-xl px-3 py-2 text-[11px]">
+                              <div class="flex items-center gap-1.5 flex-wrap">
+                                <span class="text-slate-400 font-bold">📍 Caption Place:</span>
+                                {[
+                                  { label: '⬆️ Top', y: 16, x: 50 },
+                                  { label: '🔼 Upper', y: 32, x: 50 },
+                                  { label: '⏺️ Center', y: 50, x: 50 },
+                                  { label: '🔽 Lower', y: 74, x: 50 },
+                                  { label: '⬇️ Bottom', y: 86, x: 50 }
+                                ].map(pos => (
+                                  <button
+                                    key={pos.label}
+                                    type="button"
+                                    onClick={() => {
+                                      const updated = { ...customStyle, posY: pos.y, posX: pos.x };
+                                      setCustomStyle(updated);
+                                      saveProjectChanges(null, null, updated);
+                                    }}
+                                    class={`px-2 py-0.5 rounded font-bold border transition cursor-pointer ${
+                                      Math.abs((customStyle.posY ?? 78) - pos.y) <= 4
+                                        ? 'bg-indigo-600 text-white border-indigo-400'
+                                        : 'bg-slate-900 text-slate-300 border-slate-700 hover:border-indigo-400'
+                                    }`}
+                                  >
+                                    {pos.label}
+                                  </button>
+                                ))}
+                              </div>
+                              <div class="flex items-center gap-2">
+                                <span class="text-[10px] text-slate-400 font-mono">Y:{customStyle.posY ?? 78}%</span>
+                                <input
+                                  type="range" min="8" max="92" step="1"
+                                  value={customStyle.posY ?? 78}
+                                  onChange={(e) => {
+                                    const updated = { ...customStyle, posY: parseInt(e.target.value, 10) };
+                                    setCustomStyle(updated);
+                                    saveProjectChanges(null, null, updated);
+                                  }}
+                                  class="w-24 accent-indigo-500 cursor-pointer"
+                                  title="Move all captions Up or Down"
+                                />
                               </div>
                             </div>
 
